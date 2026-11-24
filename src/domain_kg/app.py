@@ -19,6 +19,7 @@ from pydantic import AnyHttpUrl
 from pymongo import AsyncMongoClient
 from pymongo.errors import PyMongoError
 
+from domain_kg.adapters.phagerag import PhageRagAdapter
 from domain_kg.catalog.backends import BackendRegistry, approved_from_settings
 from domain_kg.catalog.routes import catalog_router
 from domain_kg.catalog.service import CatalogService
@@ -60,6 +61,7 @@ def create_app(
     oidc_http_client: httpx.AsyncClient | None = None,
     catalog_service: CatalogService | None = None,
     providers: ProviderService | None = None,
+    phagerag_adapter: PhageRagAdapter | None = None,
 ) -> FastAPI:
     mongo_client: AsyncMongoClient[dict[str, Any]] | None = None
     http_client = None
@@ -103,6 +105,7 @@ def create_app(
             providers,
             retention_policy=RetentionPolicy.from_file(settings.retention_config),
             cleanup_policy=RestoreCleanupPolicy.from_file(settings.restore_cleanup_config),
+            phagerag=phagerag_adapter,
         )
     server: MCPServer[None] = SafeMCPServer(
         "domain_kg_mcp",

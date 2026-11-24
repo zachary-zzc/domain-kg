@@ -60,6 +60,10 @@ def register_tools(server: MCPServer[None], runtime: ServiceRuntime | None) -> N
     register_operations(context)
     register_settings(context)
     register_team(context)
+    if runtime is not None and runtime.phagerag is not None:
+        from domain_kg.transport.mcp_phagerag import register_phagerag_tools
+
+        register_phagerag_tools(context, runtime.phagerag)
 
     @tool("list_kgs", read=True)
     async def list_kgs(

@@ -2,6 +2,7 @@
 
 from uuid import UUID
 
+from domain_kg.adapters.phagerag import PhageRagAdapter
 from domain_kg.catalog.service import CatalogService
 from domain_kg.citations.service import CitationService
 from domain_kg.graph.service import GraphService
@@ -40,6 +41,7 @@ class ServiceRuntime:
         *,
         retention_policy: RetentionPolicy | None = None,
         cleanup_policy: RestoreCleanupPolicy | None = None,
+        phagerag: PhageRagAdapter | None = None,
     ) -> None:
         self.identity, self.catalog = identity, catalog
         self.policy, self.materials, self.providers = catalog.policy, materials, providers
@@ -63,6 +65,16 @@ class ServiceRuntime:
         self.projections = ProjectionManagement(self.queue)
         self.usage = UsageMetrics(self.policy, providers.budgets)
         self.imports = Importer(materials, providers)
+        if phagerag is not None:
+            self.phagerag: PhageRagAdapter | None = phagerag
+        elif identity.settings.phagerag_api_url.strip():
+            self.phagerag = PhageRagAdapter(
+                identity.settings.phagerag_api_url,
+                read_token=identity.settings.phagerag_read_token.get_secret_value(),
+                timeout_seconds=identity.settings.phagerag_timeout_seconds,
+            )
+        else:
+            self.phagerag = None
 
     async def initialize(self) -> None:
         await self.queue.initialize()

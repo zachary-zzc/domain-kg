@@ -32,6 +32,9 @@ class Settings(BaseSettings):
     s3_endpoint: str = "http://127.0.0.1:29000"
     s3_access_key: str = "domain-kg-dev"
     s3_secret_key: SecretStr = SecretStr("")
+    phagerag_api_url: str = ""
+    phagerag_read_token: SecretStr = SecretStr("")
+    phagerag_timeout_seconds: float = Field(default=120.0, gt=0.0, le=600.0)
 
     @field_validator("oidc_issuer")
     @classmethod
