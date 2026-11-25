@@ -10,6 +10,7 @@ from pydantic import Field
 
 from domain_kg.adapters.phagerag import (
     PhageRagAdapter,
+    PhageRagDocumentOutput,
     PhageRagEntitySearchOutput,
     PhageRagEvidenceOutput,
     PhageRagHierarchyOutput,
@@ -22,20 +23,30 @@ from domain_kg.identity.models import Action
 from domain_kg.transport.mcp_common import MCPTools, output
 
 
-def register_phagerag_tools(context: MCPTools, adapter: PhageRagAdapter) -> None:
+def register_phagerag_tools(
+    context: MCPTools,
+    adapter: PhageRagAdapter,
+    *,
+    require_access: bool = True,
+) -> None:
     tool, access = context.tool, context.access
+
+    async def _guard(org_id: UUID | None) -> None:
+        if require_access:
+            await access((), Action.LIST_KGS, org_id)
 
     @tool("phagerag_rag_query", read=True, external=True)
     async def phagerag_rag_query(
         command: PhageRagQueryCommand,
         org_id: UUID | None = None,
     ) -> Annotated[CallToolResult, PhageRagQueryOutput]:
-        """Run a concurrent 8-shard LightRAG query against the mounted PhageRAG service."""
-        await access((), Action.LIST_KGS, org_id)
+        """Run a concurrent multi-shard LightRAG query against the mounted PhageRAG service."""
+        await _guard(org_id)
         result = await adapter.rag_query(command)
         summary = (
             f"Answered across {result.shards_ok}/{result.shards_total} shards "
-            f"({len(result.references)} references)."
+            f"({len(result.references)} references, "
+            f"{len(result.related_entities)} linked entities)."
         )
         return output(result, summary)
 
@@ -46,7 +57,7 @@ def register_phagerag_tools(context: MCPTools, adapter: PhageRagAdapter) -> None
         org_id: UUID | None = None,
     ) -> Annotated[CallToolResult, PhageRagEntitySearchOutput]:
         """Search entities in the mounted PhageRAG Neo4j knowledge graph."""
-        await access((), Action.LIST_KGS, org_id)
+        await _guard(org_id)
         result = await adapter.search_entities(query, limit=limit)
         return output(result, f"Found {len(result.items)} PhageRAG entities for '{query}'.")
 
@@ -59,7 +70,7 @@ def register_phagerag_tools(context: MCPTools, adapter: PhageRagAdapter) -> None
         org_id: UUID | None = None,
     ) -> Annotated[CallToolResult, PhageRagSubgraphOutput]:
         """Retrieve a bounded question-driven knowledge graph subgraph from PhageRAG."""
-        await access((), Action.LIST_KGS, org_id)
+        await _guard(org_id)
         result = await adapter.query_subgraph(
             query,
             node_limit=node_limit,
@@ -79,12 +90,34 @@ def register_phagerag_tools(context: MCPTools, adapter: PhageRagAdapter) -> None
         org_id: UUID | None = None,
     ) -> Annotated[CallToolResult, PhageRagEvidenceOutput]:
         """Fetch paginated source-chunk evidence for a PhageRAG entity."""
-        await access((), Action.LIST_KGS, org_id)
+        await _guard(org_id)
         result = await adapter.get_entity_evidence(identifier, limit=limit, offset=offset)
         return output(
             result,
             f"Returned {len(result.items)} of {result.total} evidence chunks.",
         )
+
+    @tool("phagerag_get_document", read=True)
+    async def phagerag_get_document(
+        document_id: str | None = None,
+        file_path: str | None = None,
+        shard_id: str | None = None,
+        max_chars: Annotated[int, Field(ge=500, le=100_000)] = 24_000,
+        org_id: UUID | None = None,
+    ) -> Annotated[CallToolResult, PhageRagDocumentOutput]:
+        """Fetch the reconstructed Markdown text of a linked PhageRAG source document."""
+        await _guard(org_id)
+        result = await adapter.get_document(
+            document_id=document_id,
+            file_path=file_path,
+            shard_id=shard_id,
+            max_chars=max_chars,
+        )
+        summary = (
+            f"Document '{result.title}' "
+            f"({result.chunk_count} chunks, {len(result.content_markdown)} chars)."
+        )
+        return output(result, summary)
 
     @tool("phagerag_browse_hierarchy", read=True)
     async def phagerag_browse_hierarchy(
@@ -94,7 +127,7 @@ def register_phagerag_tools(context: MCPTools, adapter: PhageRagAdapter) -> None
         org_id: UUID | None = None,
     ) -> Annotated[CallToolResult, PhageRagHierarchyOutput]:
         """Browse bounded-fanout hierarchy clusters and leaf entities in PhageRAG."""
-        await access((), Action.LIST_KGS, org_id)
+        await _guard(org_id)
         result = await adapter.browse_hierarchy(
             parent_id=parent_id,
             cursor=cursor,
@@ -110,7 +143,7 @@ def register_phagerag_tools(context: MCPTools, adapter: PhageRagAdapter) -> None
         org_id: UUID | None = None,
     ) -> Annotated[CallToolResult, PhageRagTopologyOutput]:
         """Return PhageRAG global topology statistics and node degree distribution."""
-        await access((), Action.LIST_KGS, org_id)
+        await _guard(org_id)
         result = await adapter.graph_topology()
         return output(
             result,

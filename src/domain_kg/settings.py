@@ -35,6 +35,8 @@ class Settings(BaseSettings):
     phagerag_api_url: str = ""
     phagerag_read_token: SecretStr = SecretStr("")
     phagerag_timeout_seconds: float = Field(default=120.0, gt=0.0, le=600.0)
+    phagerag_only: bool = False
+    phagerag_mcp_token: SecretStr = SecretStr("")
 
     @field_validator("oidc_issuer")
     @classmethod

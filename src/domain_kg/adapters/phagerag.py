@@ -108,6 +108,17 @@ class PhageRagEvidenceOutput(FrozenModel):
     items: tuple[PhageRagEvidenceItem, ...] = ()
 
 
+class PhageRagDocumentOutput(FrozenModel):
+    document_id: str
+    file_path: str
+    shard_id: str
+    title: str
+    chunk_count: int = 0
+    content_markdown: str = ""
+    truncated: bool = False
+    graph_version: str = ""
+
+
 class PhageRagHierarchyItem(FrozenModel):
     id: str
     parent_id: str | None = None
@@ -513,6 +524,40 @@ class PhageRagAdapter:
                 for item in data.get("shard_stats", [])
                 if isinstance(item, dict)
             ),
+        )
+
+    async def get_document(
+        self,
+        *,
+        document_id: str | None = None,
+        file_path: str | None = None,
+        shard_id: str | None = None,
+        max_chars: int = 24_000,
+    ) -> PhageRagDocumentOutput:
+        params: dict[str, Any] = {}
+        if document_id and document_id.strip():
+            params["document_id"] = document_id.strip()
+        if file_path and file_path.strip():
+            params["file_path"] = file_path.strip()
+        if shard_id and shard_id.strip():
+            params["shard_id"] = shard_id.strip()
+        if not params:
+            raise DomainError(
+                ErrorCode.VALIDATION_ERROR,
+                "At least one of document_id or file_path is required.",
+            )
+        data = await self._request("GET", "/api/documents/lookup", params=params)
+        full_md = str(data.get("content_markdown", ""))
+        truncated = len(full_md) > max_chars
+        return PhageRagDocumentOutput(
+            document_id=str(data.get("document_id", "")),
+            file_path=str(data.get("file_path", "")),
+            shard_id=str(data.get("shard_id", "")),
+            title=str(data.get("title", "")),
+            chunk_count=int(data.get("chunk_count", 0)),
+            content_markdown=full_md[:max_chars] if truncated else full_md,
+            truncated=truncated,
+            graph_version=str(data.get("graph_version", "")),
         )
 
 

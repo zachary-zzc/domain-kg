@@ -7,12 +7,16 @@ from typing import Any, cast
 from uuid import UUID, uuid4
 
 import httpx
+from fastapi.testclient import TestClient
 from mcp.server.auth.middleware.auth_context import auth_context_var
 from mcp.server.auth.middleware.bearer_auth import AuthenticatedUser
 from mcp.server.auth.provider import AccessToken
+from pydantic import SecretStr
 
 from domain_kg.adapters.phagerag import PhageRagAdapter
+from domain_kg.app import create_app
 from domain_kg.identity.models import AccessContext, Action, Principal
+from domain_kg.settings import Settings
 from domain_kg.transport.errors import SafeMCPServer
 from domain_kg.transport.mcp_common import MCPTools
 from domain_kg.transport.mcp_phagerag import register_phagerag_tools
@@ -25,6 +29,7 @@ PHAGERAG_TOOLS = {
     "domain_kg_phagerag_get_entity_evidence",
     "domain_kg_phagerag_browse_hierarchy",
     "domain_kg_phagerag_graph_topology",
+    "domain_kg_phagerag_get_document",
 }
 
 
@@ -204,6 +209,19 @@ def _mock_phagerag_transport(captured_auth: list[str]) -> httpx.MockTransport:
                     "shard_stats": [{"shard_id": "00", "nodes": 200000, "edges": 400000}],
                 },
             )
+        if path == "/api/documents/lookup":
+            return httpx.Response(
+                200,
+                json={
+                    "document_id": "doc-1",
+                    "shard_id": "00",
+                    "file_path": "phage.md",
+                    "title": "CRISPR-Cas Phage Defense",
+                    "chunk_count": 4,
+                    "content_markdown": "# CRISPR-Cas\nFull paper markdown content.",
+                    "graph_version": "full-00-07-clean-v1",
+                },
+            )
         return httpx.Response(503, json={"detail": "upstream down"})
 
     return httpx.MockTransport(handler)
@@ -280,6 +298,14 @@ async def test_phagerag_mcp_tools_schema_auth_and_end_to_end() -> None:
         assert not topology.is_error
         assert topology.structured_content["nodes"] == 1329498
         assert topology.structured_content["isolated_nodes"] == 0
+
+        document = await server.call_tool(
+            "domain_kg_phagerag_get_document",
+            {"file_path": "phage.md", "shard_id": "00"},
+        )
+        assert not document.is_error
+        assert document.structured_content["title"] == "CRISPR-Cas Phage Defense"
+        assert "Full paper markdown" in document.structured_content["content_markdown"]
     finally:
         auth_context_var.reset(ctx_token)
 
@@ -312,3 +338,77 @@ async def test_phagerag_adapter_maps_upstream_503_to_retryable_backend_unavailab
         assert "HTTP 503" in res.structured_content["message"]
     finally:
         auth_context_var.reset(ctx_token)
+
+
+def test_phagerag_only_standalone_mcp_app_with_bearer_auth() -> None:
+    captured_auth: list[str] = []
+    adapter = PhageRagAdapter(
+        "http://phagerag.local:19681",
+        read_token="phagerag-secret",
+        transport=_mock_phagerag_transport(captured_auth),
+    )
+    settings = Settings(
+        phagerag_only=True,
+        phagerag_api_url="http://phagerag.local:19681",
+        phagerag_mcp_token=SecretStr("mcp-static-secret"),
+    )
+    app = create_app(settings, phagerag_adapter=adapter)
+    headers = {
+        "Accept": "application/json, text/event-stream",
+        "Content-Type": "application/json",
+    }
+
+    with TestClient(app) as client:
+        health = client.get("/health")
+        assert health.status_code == 200
+        assert health.json()["mode"] == "phagerag_only"
+        assert health.json()["auth"] == "bearer"
+
+        # Unauthenticated MCP call is rejected when static token is set.
+        unauth = client.post(
+            "/mcp",
+            headers=headers,
+            json={"jsonrpc": "2.0", "id": 1, "method": "tools/list", "params": {}},
+        )
+        assert unauth.status_code == 401
+
+        auth_headers = {**headers, "Authorization": "Bearer mcp-static-secret"}
+        init = client.post(
+            "/mcp",
+            headers=auth_headers,
+            json={
+                "jsonrpc": "2.0",
+                "id": 1,
+                "method": "initialize",
+                "params": {
+                    "protocolVersion": "2025-03-26",
+                    "capabilities": {},
+                    "clientInfo": {"name": "pytest", "version": "1.0"},
+                },
+            },
+        )
+        assert init.status_code == 200
+
+        listed = client.post(
+            "/mcp",
+            headers=auth_headers,
+            json={"jsonrpc": "2.0", "id": 2, "method": "tools/list", "params": {}},
+        )
+        assert listed.status_code == 200
+        tool_names = {t["name"] for t in listed.json()["result"]["tools"]}
+        assert tool_names == PHAGERAG_TOOLS
+
+        called = client.post(
+            "/mcp",
+            headers=auth_headers,
+            json={
+                "jsonrpc": "2.0",
+                "id": 3,
+                "method": "tools/call",
+                "params": {"name": "domain_kg_phagerag_graph_topology", "arguments": {}},
+            },
+        )
+        assert called.status_code == 200
+        result = called.json()["result"]
+        assert result["isError"] is False
+        assert result["structuredContent"]["nodes"] == 1329498
