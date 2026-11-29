@@ -18,12 +18,14 @@
 <div class="shell">
 {% if member %}
 <aside class="sidebar" aria-label="{{ _('Primary') }}">
-<a class="brand" href="/admin"><span class="brand-mark" aria-hidden="true">K<span>•</span></span>Domain KG</a>
-<p class="brand-caption">{{ _('Knowledge, connected.') }}</p>
+<a class="brand" href="/"><span class="brand-mark" aria-hidden="true">K<span>•</span></span>Domain KG</a>
+
 <button class="mobile-menu" type="button" aria-expanded="false" aria-controls="workspace-navigation">{{ _('Navigation') }} ☰</button>
 <div class="sidebar-navs" id="workspace-navigation"><nav aria-label="{{ _('Workspace') }}">
 <p class="nav-heading">{{ _('Workspace') }}</p>
-{{ navlink('/admin', 'Knowledge graphs', '◇', current_path == '/admin' or current_path == '/admin/kgs/new') }}
+{{ navlink('/admin', 'Your knowledge bases', '◇', current_path == '/admin' or current_path == '/admin/kgs/new') }}
+{{ navlink('/knowledge-bases', 'Knowledge base directory', '▤') }}
+{{ navlink('/guide', 'User guide', '?') }}
 {% if kg %}
 <div class="kg-switch"><span class="eyebrow">{{ _('Current knowledge graph') }}</span><strong>{{ kg.name|default(title) }}</strong><a href="/admin">{{ _('Switch KG') }} ↗</a></div>
 {% set root = '/admin/kgs/' ~ kg.id %}
@@ -64,4 +66,5 @@
 <main id="content" tabindex="-1"><div class="page-heading"><div><p class="eyebrow">{% if kg %}{{ _('Knowledge workspace') }}{% else %}{{ _('Domain KG console') }}{% endif %}</p><h1>{{ title }}</h1></div><div class="page-actions">{% block page_actions %}{% endblock %}</div></div><div class="notice notice-warning request-notice" data-request-notice role="alert" hidden data-failure-message="{{ _('This view could not update. Your current page is preserved. Retry when the connection is available.') }}" data-conflict-message="{{ _('This action could not finish. Refresh the current view before trying again.') }}"><span data-request-message></span><button class="quiet" type="button" data-request-retry>{{ _('Refresh this view') }}</button></div>{% block content %}{% endblock %}</main>
 <footer>{{ _("Results follow your current access. Source and human evidence remain distinguishable.") }}</footer>
 </div></div>
+{% if kg %}{% include "build_review.html" %}{% endif %}
 </body></html>

@@ -30,6 +30,18 @@ The provisioning command validates provider discovery, refuses to bootstrap over
 
 For a principal belonging to multiple organizations, HTTP bearer requests select an existing membership with `X-Domain-KG-Organization`. The selector cannot establish identity or grant access. List cursors bind the actor, organization, query, limit and current policy revision; policy changes expire them. Authentication and local checks fail closed when the authority or provider cannot be verified.
 
+## Website registration
+
+To enable the Register action on the public portal, set
+`DOMAIN_KG_OIDC_REGISTRATION_ENABLED=true` and enable account registration and
+email verification at the configured OIDC provider. The provider must support
+`prompt=create` and return `email_verified=true` in the verified ID token for the
+console client. Use the same registered `/auth/callback` and PKCE S256 exchange as
+login. Domain KG creates a personal organization for a first-time verified
+account. Existing membership status and permissions still apply to known users.
+The platform operator approves storage and model access for the new
+organization before its users start processing sources.
+
 ## Existing Agent-platform users
 
 The optional [identity bridge](identity-bridge.md) supports trusted platform user

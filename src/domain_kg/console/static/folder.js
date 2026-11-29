@@ -1,3 +1,4 @@
+import {confirmBuild} from "./build-review.js";
 import {reviewFolder, submitFolder, FINISHED, RETRYABLE, ACCESS_ERRORS,
   importManifest, restoreImport, hasUnsavedUploads, refreshJobs, importPage, importProgress} from "./folder-plan.js";
 
@@ -165,6 +166,8 @@ function initialize(workspace) {
       checkbox.hidden = false; checkbox.disabled = false;
       checkbox.dataset.bulkItem = ""; checkbox.dataset.bulkId = item.job.job_id;
       checkbox.dataset.bulkLabel = item.path; checkbox.dataset.bulkStage = stage;
+      checkbox.dataset.buildBytes = item.sizeBytes ?? item.file?.size ?? "";
+      checkbox.dataset.buildMedia = item.mediaType || "";
       checkbox.dataset.bulkRetryable = String(RETRYABLE.has(stage));
     } else { checkbox.hidden = true; checkbox.disabled = true; checkbox.removeAttribute("data-bulk-item"); }
     progress.replaceChildren(); result.replaceChildren();
@@ -376,6 +379,11 @@ function initialize(workspace) {
     if (busy || denied) return;
     ++epoch; clearTimeout(pollTimer); lock(true); stopping = false; stop.disabled = false; operationIssue = null;
     try {
+      const eligible = items.filter(item => retry ? RETRYABLE.has(item.job?.stage) : canSubmit(item));
+      const buildSources = eligible.filter(item => !item.existingJob || retry);
+      if (buildSources.length && !await confirmBuild(buildSources.map(item => ({
+        bytes: item.sizeBytes ?? item.file?.size, mediaType: item.mediaType,
+      })))) return;
       if (!run) {
         const files = importManifest(plan);
         if (!files.length) return;

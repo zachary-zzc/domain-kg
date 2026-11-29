@@ -33,6 +33,9 @@ def check(folder: Path) -> None:
                 size = sum(item.file_size for item in archive.infolist())
             if not {
                 "domain_kg/app.py",
+                "domain_kg/console/templates/portal.html",
+                "domain_kg/console/static/portal.css",
+                "domain_kg/console/static/build-review.js",
                 "domain_kg/console/templates/operations.html",
                 "domain_kg/console/templates/identity_integrations.html",
                 "domain_kg/console/templates/identity_connections.html",

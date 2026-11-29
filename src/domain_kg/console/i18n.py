@@ -14,6 +14,7 @@ from domain_kg.ingestion.warnings import REJECTION
 
 Locale = Literal["en", "zh-CN"]
 COOKIE = "domain_kg_language"
+PUBLIC_PATHS = {"/", "/knowledge-bases", "/knowledge-bases/phage", "/guide"}
 LANGUAGE: ContextVar[Locale] = ContextVar("console_language", default="en")
 RETURN_TO: ContextVar[str] = ContextVar("console_return_to", default="/admin")
 ZH = cast(dict[str, str], json.loads((Path(__file__).parent / "locales/zh-CN.json").read_text()))
@@ -77,7 +78,7 @@ def local_return(value: str) -> str:
         return "/admin"
     if parsed.scheme or parsed.netloc or parsed.fragment:
         return "/admin"
-    if parsed.path != "/admin" and not parsed.path.startswith("/admin/"):
+    if parsed.path not in PUBLIC_PATHS | {"/admin"} and not parsed.path.startswith("/admin/"):
         return "/admin"
     if any(part in (".", "..", "") for part in parsed.path.split("/")[2:]):
         return "/admin"
@@ -97,7 +98,9 @@ class ConsoleLocaleMiddleware:
 
     async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
         path = scope.get("path", "")
-        if scope["type"] != "http" or not (path == "/admin" or path.startswith("/admin/")):
+        if scope["type"] != "http" or not (
+            path in PUBLIC_PATHS | {"/admin"} or path.startswith("/admin/")
+        ):
             await self.app(scope, receive, send)
             return
         request = Request(scope)
@@ -126,11 +129,12 @@ def language_router() -> APIRouter:
             COOKIE,
             locale,
             max_age=365 * 86400,
-            path="/admin",
+            path="/",
             secure=request.url.scheme == "https",
             httponly=True,
             samesite="lax",
         )
+        response.delete_cookie(COOKIE, path="/admin")
         return response
 
     return router

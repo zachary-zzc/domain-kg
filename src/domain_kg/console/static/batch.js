@@ -1,3 +1,5 @@
+import {estimateBuild, showBuildEstimate} from "./build-review.js";
+
 /* Keep selection tied to the visible page and the revision the user reviewed. */
 const retryable = new Set(["failed", "cancelled", "repair_required"]);
 const finished = new Set(["ready", "ready_with_warnings", "failed", "cancelled"]);
@@ -36,9 +38,10 @@ function initializeForms() {
     const confirmButton = form.querySelector("[data-bulk-confirm]");
     const changed = form.querySelector("[data-bulk-review-changed]");
     const snapshot = () => JSON.stringify({operation: operation.value,
-      targets: Array.from(selected.values(), entry => ({...entry.item, label: entry.label}))});
+      targets: Array.from(selected.values(), entry => ({...entry.item, label: entry.label, buildSource: entry.buildSource}))});
     const reviewMessage = () => operation.value === "delete" ? form.dataset.confirmDelete :
-      operation.value === "process" ? form.dataset.confirmProcess : "";
+      operation.value === "process" ? form.dataset.confirmProcess :
+      operation.value === "retry" ? form.dataset.confirmRetry : "";
     function review(selectionChanged = false) {
       reviewed = snapshot();
       form.querySelector("[data-bulk-review-message]").textContent =
@@ -49,6 +52,14 @@ function initializeForms() {
           name.textContent = entry.label;
           return name;
         }));
+      const usage = form.querySelector("[data-bulk-estimate]");
+      const needsEstimate = ["process", "retry"].includes(operation.value);
+      usage.hidden = !needsEstimate;
+      if (needsEstimate) showBuildEstimate(
+        usage,
+        estimateBuild(Array.from(selected.values(), entry => entry.buildSource)),
+        document.documentElement.lang,
+      );
       changed.hidden = !selectionChanged;
       confirmButton.disabled = button.disabled;
       if (!dialog.open) dialog.showModal();
@@ -59,7 +70,8 @@ function initializeForms() {
       if (row.dataset.bulkRevision !== undefined) item.revision = Number(row.dataset.bulkRevision);
       if (row.dataset.bulkVersion) item.version_id = row.dataset.bulkVersion;
       return {item, label: row.dataset.bulkLabel || item.id, disabled: serverDisabled.get(row),
-        stage: row.dataset.bulkStage, retryable: row.dataset.bulkRetryable === "true"};
+        stage: row.dataset.bulkStage, retryable: row.dataset.bulkRetryable === "true",
+        buildSource: {bytes: Number.parseInt(row.dataset.buildBytes, 10), mediaType: row.dataset.buildMedia}};
     };
     function update() {
       const current = rows();

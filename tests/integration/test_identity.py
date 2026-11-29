@@ -586,3 +586,24 @@ async def test_oidc_allows_small_clock_skew_but_rejects_stale_and_future_tokens(
         for claims in ({"iat": now + 30}, {"nbf": now + 30}, {"exp": now - 30}):
             with pytest.raises(DomainError):
                 await verifier.authenticate_bearer(sign(claims))
+
+
+@pytest.mark.storage
+async def test_verified_signup_reuses_one_private_workspace_under_concurrency(mongo_db):
+    from domain_kg.identity.repository import IdentityRepository
+
+    repository = IdentityRepository(mongo_db)
+    await repository.initialize()
+    first = Principal(issuer="https://identity.example", subject="account-a")
+    second = Principal(issuer=first.issuer, subject="account-b")
+    left, right = await asyncio.gather(
+        repository.register_account(first), repository.register_account(first)
+    )
+    other = await repository.register_account(second)
+    assert left == right
+    assert left.role == "admin" and left.org_id != other.org_id
+    assert await mongo_db.organizations.count_documents({}) == 2
+    assert await mongo_db.members.count_documents({}) == 2
+    with pytest.raises(DomainError):
+        await repository.require_member(first, other.org_id)
+    assert not await mongo_db.platform_operators.find_one({"subject": first.subject})

@@ -4,9 +4,9 @@ import {test} from "node:test";
 import {runInNewContext} from "node:vm";
 
 const script = readFileSync(new URL("../../src/domain_kg/console/static/console.js", import.meta.url), "utf8")
-  .replace(/^import .*;\n/, "");
+  .replace(/^import .*;\n/gm, "");
 
-function consoleView() {
+function consoleView(dependencies = {}) {
   const events = new Map();
   const classes = new Set();
   const message = {textContent: ""};
@@ -21,10 +21,10 @@ function consoleView() {
   let reloads = 0;
   const window = {addEventListener() {}, location: {reload() {reloads++;},
     assign() {throw new Error("The current route must be preserved");}}};
-  const context = {document, window};
+  const context = {document, window, ...dependencies};
   runInNewContext(script, context);
   const trigger = (name, detail = {}) => events.get(name)?.forEach(handler => handler({detail}));
-  return {notice, message, classes, retry, trigger, reloads: () => reloads,
+  return {notice, message, classes, retry, trigger, events, reloads: () => reloads,
     uploadFailureText: context.uploadFailureText};
 }
 
@@ -88,4 +88,39 @@ test("upload failures use configured safe explanations and diagnostic references
   const unknown = uploadFailureText({code: "UNTRUSTED_CODE", message: "private source",
     request_id: "private-secret"}, form);
   assert.equal(unknown, "Unable to upload.");
+});
+
+
+test("pasted sources are submitted only after the estimate is approved", async () => {
+  class Form {
+    matches() { return true; }
+    hasAttribute() { return false; }
+    querySelector(selector) { return selector === "button[type=submit]" ? this.button : null; }
+    submit() { this.submissions++; }
+    submissions = 0;
+    button = {disabled: false};
+    dataset = {};
+    elements = {namedItem: name => name === "inline_text" ? {value: "Fixture document"} : null};
+  }
+  const form = new Form();
+  let approved = false;
+  const seen = [];
+  const view = consoleView({
+    HTMLFormElement: Form,
+    inlineSource: text => ({bytes: new TextEncoder().encode(text).length, mediaType: "text/plain"}),
+    confirmBuild: async sources => { seen.push(sources[0]); return approved; },
+  });
+  async function submit() {
+    const event = {target: form, preventDefault() { this.defaultPrevented = true; }};
+    for (const handler of view.events.get("submit")) await handler(event);
+    assert.equal(event.defaultPrevented, true);
+  }
+  await submit();
+  assert.equal(form.submissions, 0);
+  assert.equal(form.button.disabled, false);
+  approved = true;
+  await submit();
+  assert.equal(form.submissions, 1);
+  assert.equal(form.button.disabled, true);
+  assert.deepEqual(seen, [{bytes: 16, mediaType: "text/plain"}, {bytes: 16, mediaType: "text/plain"}]);
 });

@@ -1,7 +1,10 @@
 {% extends "base.html" %}
 {% block extra_head %}<script src="/admin/static/vendor/neovis-2.1.0.js" defer></script><script src="/admin/static/graph.js" defer></script>{% endblock %}
+{% block page_actions %}
+<a class="button quiet" href="/admin/kgs/{{ kg.id }}/nodes/{{ node.id }}/evidence?include_unverified={{ 'true' if include_unverified else 'false' }}{% if material_id %}&amp;material_id={{ material_id }}{% endif %}{% if version_id %}&amp;version_id={{ version_id }}{% endif %}">{{ _('Supporting passages') }}</a>
+{% endblock %}
 {% block content %}
-<p><code>{{ node.id }}</code></p>
+<details><summary>{{ _('Entity identifier') }}</summary><code>{{ node.id }}</code></details>
 {% include "graph.html" %}
 {% if node.import_origins %}<p class="badge">{{ _("Unverified legacy import \u00b7 descriptions are not source quotations.") }}</p>{% endif %}
 <nav class="tabs" aria-label="{{ _("Node actions") }}"><a href="/admin/kgs/{{ kg.id }}/nodes/{{ node.id }}/history?include_unverified={{ 'true' if include_unverified else 'false' }}">{{ _("Revision history") }}</a>{% if can_edit %}<a href="/admin/kgs/{{ kg.id }}/nodes/{{ node.id }}/edit{% if material_id %}?source_ids={{ material_id }}{% endif %}">{{ _("Edit node") }}</a>{% endif %}</nav>

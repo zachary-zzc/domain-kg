@@ -1,0 +1,8 @@
+<dl class="build-estimate">
+  <div><dt>{{ _('Input tokens') }}</dt><dd data-estimate-input></dd></div>
+  <div><dt>{{ _('Output tokens') }}</dt><dd data-estimate-output></dd></div>
+  <div><dt>{{ _('Estimated total tokens') }}</dt><dd data-estimate-total></dd></div>
+</dl>
+<p class="field-help">{{ _('Input includes extraction and embeddings. Output is generated during extraction. The estimate leaves room for ordinary variation. Actual provider usage may fall outside this range.') }}</p>
+<p class="field-help" data-estimate-uncertain hidden>{{ _('PDFs, Office documents and images have wider estimates because the amount of text is only known after parsing or character recognition.') }}</p>
+<p class="notice notice-warning" data-estimate-unknown hidden>{{ _('Some selected jobs lack source size information. The estimate only includes sources with a known size.') }}</p>

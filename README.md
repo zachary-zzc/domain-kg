@@ -42,7 +42,7 @@ The offline smoke runs lint, strict type checks, mounted MCP transport, source-p
 
 Run `python3 scripts/smoke.py --task 1` for real MongoDB, Neo4j, Qdrant, and S3 checks. The four services have hard limits totalling 1,408 MiB (1.476 GB), below the 1.5 GB RAM cap, with swap disabled and 2.5 CPU cores in total. The runner verifies configured and running limits, generates private local credentials, uses loopback ports, and stops services it started. See [runtime and integration decisions](docs/decisions/0001-runtime-and-lightrag.md) for the unverified gates.
 
-`uv run python -m domain_kg` starts the loopback app on port 8000. With a configured external OIDC issuer/client and approved backend/provider configuration, `/admin`, `/api/v1` and `/mcp` use the shared current-policy services. Without identity configuration, the default protected probe denies access. `GET /healthz` reports coarse status. See [identity setup](docs/identity-development.md), [transports](docs/transports.md) and the [console guide](docs/console.md).
+`uv run python -m domain_kg` starts the loopback app on port 8000. The public portal is at `/`, the case directory at `/knowledge-bases`, and the user guide at `/guide`. With a configured external OIDC issuer/client and approved backend/provider configuration, `/admin`, `/api/v1` and `/mcp` use the shared current-policy services. The [console guide](docs/console.md) covers token review and the Phage case. Without identity configuration, the default protected probe denies access. `GET /healthz` reports coarse status. See [identity setup](docs/identity-development.md), [transports](docs/transports.md) and the [console guide](docs/console.md).
 
 ## Recommended design
 

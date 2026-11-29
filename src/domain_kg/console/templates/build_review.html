@@ -1,0 +1,9 @@
+<dialog class="bulk-review build-review" data-build-review aria-labelledby="build-review-title">
+  <h2 id="build-review-title">{{ _('Review token usage before building') }}</h2>
+  <p>{{ _('Extraction and embeddings use your selected models and may incur provider charges.') }}</p>
+  {% include "build_estimate.html" %}
+  <form method="dialog" class="form-actions">
+    <button class="quiet" type="submit" value="cancel" autofocus>{{ _('Cancel') }}</button>
+    <button type="submit" value="build">{{ _('Confirm and build') }}</button>
+  </form>
+</dialog>

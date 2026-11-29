@@ -8,7 +8,13 @@ from pydantic import Field
 
 from domain_kg.citations.models import Citation
 from domain_kg.errors import DomainError, ErrorCode
-from domain_kg.graph.views import NodeView, SubgraphView
+from domain_kg.graph.views import (
+    EntityEvidencePage,
+    EntityMatches,
+    GraphTopology,
+    NodeView,
+    SubgraphView,
+)
 from domain_kg.identity.grant_models import GrantPage, MemberRoleChange, PolicyReceipt
 from domain_kg.identity.material_grants import MaterialACLChange, MaterialACLView
 from domain_kg.identity.models import AccessContext, Action
@@ -17,7 +23,7 @@ from domain_kg.imports.models import ImportPlan
 from domain_kg.imports.requests import ImportRequest
 from domain_kg.jobs.inspection import JobFilters, JobPage, JobView
 from domain_kg.jobs.models import JobReceipt
-from domain_kg.materials.inspection_models import MaterialDetail, MaterialPage
+from domain_kg.materials.inspection_models import MaterialDetail, MaterialPage, SourceTextPage
 from domain_kg.materials.management import ManagedMaterialPage, ManagementState
 from domain_kg.materials.models import (
     MaterialMetadataReceipt,
@@ -144,6 +150,57 @@ def service_router(runtime: ServiceRuntime) -> APIRouter:
             material_id=material_id,
             version_id=version_id,
             include_unverified=include_unverified,
+        )
+
+    @router.get("/kgs/{kg_id}/entities/search")
+    async def entities(
+        request: Request,
+        kg_id: UUID,
+        q: Annotated[str, Query(min_length=1, max_length=300)],
+        limit: Annotated[int, Query(ge=1, le=50)] = 20,
+    ) -> EntityMatches:
+        current = await access(request, (kg_id,), Action.READ)
+        return await runtime.graph.search_entities(current, kg_id, q, SearchFilters(), limit=limit)
+
+    @router.get("/kgs/{kg_id}/nodes/{entity_id}/evidence")
+    async def evidence(
+        request: Request,
+        kg_id: UUID,
+        entity_id: UUID,
+        offset: Annotated[int, Query(ge=0, le=20000)] = 0,
+        limit: Annotated[int, Query(ge=1, le=25)] = 10,
+    ) -> EntityEvidencePage:
+        current = await access(request, (kg_id,), Action.READ)
+        return await runtime.graph.entity_evidence(
+            current, kg_id, entity_id, SearchFilters(), offset=offset, limit=limit
+        )
+
+    @router.get("/kgs/{kg_id}/materials/{material_id}/text")
+    async def source_text(
+        request: Request,
+        kg_id: UUID,
+        material_id: UUID,
+        version_id: UUID | None = None,
+        offset: Annotated[int, Query(ge=0, le=20000)] = 0,
+        limit: Annotated[int, Query(ge=1, le=25)] = 10,
+        include_unverified: bool = False,
+    ) -> SourceTextPage:
+        current = await access(request, (kg_id,), Action.READ)
+        return await runtime.inspection.text_page(
+            current, kg_id, material_id, version_id, offset=offset, limit=limit,
+            include_unverified=include_unverified,
+        )
+
+    @router.get("/kgs/{kg_id}/graph-topology")
+    async def graph_topology(
+        request: Request,
+        kg_id: UUID,
+        offset: Annotated[int, Query(ge=0, le=20000)] = 0,
+        limit: Annotated[int, Query(ge=1, le=25)] = 10,
+    ) -> GraphTopology:
+        current = await access(request, (kg_id,), Action.READ)
+        return await runtime.graph.topology(
+            current, kg_id, SearchFilters(), offset=offset, limit=limit
         )
 
     @router.get("/kgs/{kg_id}/nodes/{entity_id}")

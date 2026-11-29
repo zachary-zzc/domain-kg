@@ -10,10 +10,11 @@ import secrets
 from collections.abc import Awaitable, Callable
 from datetime import UTC, datetime, timedelta
 from typing import Any, Literal
-from uuid import UUID, uuid4
+from uuid import NAMESPACE_URL, UUID, uuid4, uuid5
 
 from pymongo.asynchronous.client_session import AsyncClientSession
 from pymongo.asynchronous.database import AsyncDatabase
+from pymongo.errors import DuplicateKeyError
 
 from domain_kg.errors import DomainError, ErrorCode, inaccessible_reference
 from domain_kg.identity.delegation import connection_for, member_enabled
@@ -66,6 +67,44 @@ class IdentityRepository:
         async with self.database.client.start_session() as session:
             await session.with_transaction(create)
         return org, member
+
+    async def register_account(self, principal: Principal) -> Member:
+        """Enroll a verified account in its own workspace without infrastructure grants."""
+        identity_key = json.dumps([principal.issuer, principal.subject], ensure_ascii=False)
+        org = uuid5(NAMESPACE_URL, "domain-kg:personal-workspace:" + identity_key)
+        member = Member(
+            id=uuid5(org, "initial-administrator"),
+            org_id=org,
+            issuer=principal.issuer,
+            subject=principal.subject,
+            role="admin",
+        )
+        actor = {"issuer": principal.issuer, "subject": principal.subject}
+
+        async def create(session: AsyncClientSession) -> UUID | None:
+            existing = await self.database.members.find_one(actor, session=session)
+            if existing is not None:
+                personal = await self.database.members.find_one(
+                    actor | {"org_id": str(org)}, session=session
+                )
+                return org if personal is not None else None
+            await self.database.organizations.insert_one(
+                {"_id": str(org), "name": "Personal workspace", "policy_revision": 0,
+                 "active_admins": 1},
+                session=session,
+            )
+            await self.database.members.insert_one(
+                member.model_dump(mode="json") | {"_id": str(member.id)}, session=session
+            )
+            return org
+
+        try:
+            async with self.database.client.start_session() as session:
+                selected = await session.with_transaction(create)
+        except DuplicateKeyError:
+            # A concurrent callback can create the same deterministic namespace first.
+            selected = org
+        return await self.require_member(principal, selected)
 
     async def require_member(self, principal: Principal, org_id: UUID | None = None) -> Member:
         if principal.delegation is not None:

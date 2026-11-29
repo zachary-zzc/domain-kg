@@ -1,8 +1,24 @@
 {% extends "base.html" %}
 {% block extra_head %}<script src="/admin/static/vendor/neovis-2.1.0.js" defer></script><script src="/admin/static/graph.js" defer></script>{% endblock %}
+{% block page_actions %}<a class="button quiet" href="/admin/kgs/{{ kg.id }}/graph/topics?{{ source_query }}">{{ _('Related topics') }}</a>{% endblock %}
 {% block content %}
+<form method="get" class="card toolbar topic-search" role="search">
+  <label for="entity-search">{{ _('Find a topic by name') }}</label>
+  <input id="entity-search" name="q" maxlength="300" value="{{ entity_query }}" required>
+  <input type="hidden" name="include_unverified" value="{{ 'true' if include_unverified else 'false' }}">
+  {% if material_id %}<input type="hidden" name="material_id" value="{{ material_id }}">{% endif %}
+  {% if version_id %}<input type="hidden" name="version_id" value="{{ version_id }}">{% endif %}
+  <button type="submit">{{ _('Find topics') }}</button>
+  {% if entity_query %}<a href="/admin/kgs/{{ kg.id }}/graph?{{ source_query }}">{{ _('Back to graph') }}</a>{% endif %}
+</form>
+{% if matches is not none %}
+<section class="card"><h2>{{ _('Matching topics') }}</h2>
+{% if matches.items %}<ul class="topic-list">{% for item in matches.items %}<li><a href="/admin/kgs/{{ kg.id }}/nodes/{{ item.id }}?{{ source_query }}">{{ item.name }}</a>{% if item.entity_types %} <span class="muted">{{ item.entity_types|join(', ') }}</span>{% endif %}</li>{% endfor %}</ul>
+{% else %}<p>{{ _('No visible topics match your search.') }}</p>{% endif %}</section>
+{% else %}
 <p>{{ _('Visible nodes shown / total') }}: {{ graph_data.nodes|length }} / {{ total_nodes }}. {{ _('Relationships shown') }}: {{ graph_data.edges|length }}.</p>
 <p>{{ _('This overview includes disconnected nodes. Open a node to inspect its source-qualified neighborhood.') }}</p>
 <nav>{% if previous_href %}<a href="{{ previous_href }}">{{ _('Previous page') }}</a>{% endif %} {% if next_href %}<a href="{{ next_href }}">{{ _('Next page') }}</a>{% endif %}</nav>
 {% include "graph.html" %}
+{% endif %}
 {% endblock %}

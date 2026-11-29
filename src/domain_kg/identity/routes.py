@@ -154,6 +154,15 @@ def identity_router(runtime: IdentityRuntime) -> APIRouter:
 
     @router.get("/auth/login")
     async def login(org_id: UUID | None = None) -> Response:
+        return await start_login(org_id)
+
+    @router.get("/auth/register", include_in_schema=False)
+    async def register() -> Response:
+        if not runtime.settings.oidc_registration_enabled:
+            raise DomainError(ErrorCode.RESOURCE_NOT_ACCESSIBLE, "Registration is unavailable.")
+        return await start_login(None, registration=True)
+
+    async def start_login(org_id: UUID | None, *, registration: bool = False) -> Response:
         metadata = await runtime.verifier.metadata()
         state, browser, nonce, verifier = (secrets.token_urlsafe(32) for _ in range(4))
         await runtime.repository.database.oidc_states.insert_one(
@@ -163,6 +172,7 @@ def identity_router(runtime: IdentityRuntime) -> APIRouter:
                 "nonce_hash": token_hash(nonce),
                 "verifier": verifier,
                 "org_id": str(org_id) if org_id else None,
+                "registration": registration,
                 "expires_at": datetime.now(UTC) + timedelta(minutes=5),
             }
         )
@@ -175,12 +185,14 @@ def identity_router(runtime: IdentityRuntime) -> APIRouter:
             "client_id": runtime.settings.oidc_client_id,
             "redirect_uri": f"{runtime.origin}/auth/callback",
             "response_type": "code",
-            "scope": "openid",
+            "scope": "openid email" if registration else "openid",
             "state": state,
             "nonce": nonce,
             "code_challenge": challenge,
             "code_challenge_method": "S256",
         }
+        if registration:
+            parameters["prompt"] = "create"
         response = RedirectResponse(
             metadata["authorization_endpoint"] + "?" + urlencode(parameters), status_code=303
         )
@@ -250,9 +262,19 @@ def identity_router(runtime: IdentityRuntime) -> APIRouter:
                 ErrorCode.UNAUTHENTICATED, "The provider login could not be verified."
             ) from exc
         principal = Principal(issuer=claims["iss"], subject=claims["sub"])
-        member = await runtime.repository.require_member(
-            principal, UUID(pending["org_id"]) if pending["org_id"] else None
-        )
+        if pending.get("registration"):
+            if (
+                not runtime.settings.oidc_registration_enabled
+                or claims.get("email_verified") is not True
+            ):
+                raise DomainError(
+                    ErrorCode.FORBIDDEN, "Registration requires a verified email from the provider."
+                )
+            member = await runtime.repository.register_account(principal)
+        else:
+            member = await runtime.repository.require_member(
+                principal, UUID(pending["org_id"]) if pending["org_id"] else None
+            )
         ticket = await runtime.sessions.create(principal, member.org_id)
         response = RedirectResponse("/admin", status_code=303)
         response.set_cookie(

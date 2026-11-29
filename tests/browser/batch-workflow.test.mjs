@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import {test} from "node:test";
 import {readFileSync} from "node:fs";
 import {runInNewContext} from "node:vm";
+import {estimateBuild, showBuildEstimate} from "../../src/domain_kg/console/static/build-review.js";
 import {canApply, selectionForPage} from "../../src/domain_kg/console/static/batch.js";
 
 const entry = (id, overrides = {}) => ({item: {id}, label: id, disabled: false, ...overrides});
@@ -48,6 +49,7 @@ test("selection stays limited to visible rows and server revision changes requir
 });
 
 const batchScript = readFileSync(new URL("../../src/domain_kg/console/static/batch.js", import.meta.url), "utf8")
+  .replace(/^import .*;\n/gm, "")
   .replace(/^export /gm, "");
 
 function batchView() {
@@ -62,7 +64,8 @@ function batchView() {
       }};
   }
   let rows = [element({dataset: {bulkId: "one", bulkRevision: "7", bulkVersion: "v1",
-    bulkLabel: '<img src=x onerror="bad()"> & source.pdf'}, checked: false,
+    bulkLabel: '<img src=x onerror="bad()"> & source.pdf',
+    buildBytes: "12000", buildMedia: "application/pdf"}, checked: false,
   matches: selector => selector === "[data-bulk-item]"})];
   const scope = {querySelectorAll: () => rows, contains: row => rows.includes(row)};
   const dialog = element({open: false, openings: 0,
@@ -72,13 +75,17 @@ function batchView() {
   const names = element({children: [], replaceChildren(...children) {this.children = children;}});
   const confirm = element(), cancel = element(), all = element(), submit = element();
   const operation = element({value: "delete"});
+  const estimates = new Map(["input", "output", "total", "uncertain", "unknown"].map(
+    name => [`[data-estimate-${name}]`, element()],
+  ));
+  const usage = element({hidden: true, querySelector: selector => estimates.get(selector)});
   const controls = new Map([
     ["[data-bulk-all]", all], ["[data-bulk-submit]", submit],
     ["[data-bulk-count]", element()], ["[data-bulk-clear]", element()],
     ["[data-bulk-retryable]", element()], ["[data-bulk-dialog]", dialog],
     ["[data-bulk-confirm]", confirm], ["[data-bulk-cancel]", cancel],
     ["[data-bulk-review-message]", message], ["[data-bulk-review-names]", names],
-    ["[data-bulk-review-changed]", changes],
+    ["[data-bulk-review-changed]", changes], ["[data-bulk-estimate]", usage],
   ]);
   const form = element({dataset: {bulkScope: "#sources", selectedMessage: "Selected: {count}",
     confirmDelete: "Delete {count} selected sources?", confirmProcess: "Process {count}; provider charges apply."},
@@ -90,11 +97,12 @@ function batchView() {
     createElement() {
       return {textContent: "", set innerHTML(_) {throw new Error("Source labels must be text");}};
     }});
-  runInNewContext(batchScript, {document, window: {confirm() {
+  document.documentElement = {lang: "en"};
+  runInNewContext(batchScript, {document, estimateBuild, showBuildEstimate, window: {confirm() {
     throw new Error("Native JavaScript dialogs block the batch workflow");
   }}});
   const selectAll = () => {all.checked = true; all.emit("change");};
-  return {form, dialog, confirm, cancel, message, changes, names, operation, submit, selectAll,
+  return {form, dialog, confirm, cancel, message, changes, names, operation, submit, selectAll, usage, estimates,
     refresh(next) {rows = next; document.emit("htmx:afterSwap");}, rows: () => rows};
 }
 
@@ -108,6 +116,10 @@ test("delete and paid processing review escaped names in a modal and submit exac
     assert.equal(view.dialog.open, true);
     assert.equal(view.names.children[0].textContent, '<img src=x onerror="bad()"> & source.pdf');
     assert.match(view.message.textContent, operation === "delete" ? /Delete 1/ : /provider charges/);
+    assert.equal(view.usage.hidden, operation === "delete");
+    if (operation === "process") {
+      assert.match(view.estimates.get("[data-estimate-total]").textContent, /^[\d,]+–[\d,]+$/);
+    }
     view.confirm.emit("click");
     assert.equal(view.dialog.open, false);
     assert.equal(view.form.committed, 1);

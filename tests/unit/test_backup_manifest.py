@@ -31,10 +31,9 @@ def test_package_pages_bind_each_object_to_one_namespace_and_attempt():
 
 
 def test_original_package_part_requires_exact_hash_and_source_ownership():
-    from domain_kg.operations.packages import PackageObject, PackagePart
-
     from domain_kg.materials.models import BlobRef
     from domain_kg.models import SourceVersion
+    from domain_kg.operations.packages import PackageObject, PackagePart
 
     org, kg, material, version = uuid4(), uuid4(), uuid4(), uuid4()
     source = SourceVersion(org_id=org, kg_id=kg, material_id=material, version_id=version)

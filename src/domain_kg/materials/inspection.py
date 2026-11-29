@@ -16,10 +16,11 @@ from domain_kg.materials.inspection_models import (
     MaterialPage,
     MaterialSummary,
     MaterialVersionSummary,
+    SourceTextPage,
 )
 from domain_kg.materials.models import BlobRef, MaterialMetadata
 from domain_kg.models import PageRequest, ScopedRef
-from domain_kg.retrieval.models import SearchFilters, SearchRequest
+from domain_kg.retrieval.models import SearchFilters, SearchRequest, SupportStatus
 from domain_kg.revisions.models import ReadScope
 
 
@@ -52,7 +53,23 @@ class MaterialInspection:
             raise DomainError(
                 ErrorCode.PROJECTION_INCONSISTENT, "Material metadata ownership differs."
             )
+        raw = None
+        if source.version_id == metadata.version_id:
+            raw = await stores.authority._database.version_blobs.find_one(
+                ns | {
+                    "id": str(source.version_id),
+                    "material_id": str(identifier),
+                    "state": "accepted",
+                },
+                projection={"blob": 1},
+            )
+        blob = BlobRef.model_validate(raw["blob"]) if raw else None
+        if blob is not None and (
+            blob.org_id, blob.kg_id, blob.material_id, blob.version_id
+        ) != (current.org_id, scope.view.kg_id, identifier, metadata.version_id):
+            raise inaccessible_reference()
         return MaterialSummary(
+            size_bytes=blob.size_bytes if blob else None,
             import_origin=next(
                 (
                     binding.import_origin
@@ -216,4 +233,45 @@ class MaterialInspection:
             versions_truncated=len(rows) > 100,
             chunks=tuple(chunks[:25]),
             chunks_truncated=len(chunks) > 25,
+        )
+
+    async def text_page(
+        self,
+        access: AccessContext,
+        kg: UUID,
+        material: UUID,
+        version: UUID | None,
+        *,
+        offset: int,
+        limit: int,
+        include_unverified: bool = False,
+    ) -> SourceTextPage:
+        if not 0 <= offset <= 20_000 or not 1 <= limit <= 25:
+            raise DomainError(ErrorCode.VALIDATION_ERROR, "Invalid source text page.")
+        statuses: tuple[SupportStatus, ...] = ("verified", "model_interpreted", "manual")
+        if include_unverified:
+            statuses += ("imported_unverified",)
+        request = SearchRequest(
+            kg_ids=(kg,),
+            query="source text",
+            filters=SearchFilters(
+                material_ids=(material,), version_id=version, support_statuses=statuses
+            ),
+        )
+        scope = await self.resolver.resolve(access, request, kg)
+        source = next(
+            (item for item in scope.visible_sources if item.material_id == material), None
+        )
+        if source is None:
+            raise inaccessible_reference()
+        data = await self.graph.repository.open(scope)
+        chunks = tuple(row.chunk for row in data.rows if row.chunk and row.source == source)
+        await self.resolver.revalidate(scope)
+        return SourceTextPage(
+            kg_id=kg,
+            material_id=material,
+            version_id=source.version_id,
+            revision=scope.current_view.revision,
+            chunks=chunks[offset : offset + limit],
+            next_offset=offset + limit if offset + limit < len(chunks) else None,
         )

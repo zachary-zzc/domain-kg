@@ -5,14 +5,21 @@ from uuid import UUID
 
 from mcp.server import MCPServer
 from mcp.types import CallToolResult
+from pydantic import Field
 
 from domain_kg.catalog.models import CreateKG, KGReceipt
 from domain_kg.catalog.routes import KGStateChange
-from domain_kg.graph.views import NodeView, SubgraphView
+from domain_kg.graph.views import (
+    EntityEvidencePage,
+    EntityMatches,
+    GraphTopology,
+    NodeView,
+    SubgraphView,
+)
 from domain_kg.identity.grant_models import GrantPage, MemberRoleChange, PolicyReceipt
 from domain_kg.identity.models import Action
 from domain_kg.jobs.models import JobReceipt
-from domain_kg.materials.inspection_models import MaterialDetail, MaterialPage
+from domain_kg.materials.inspection_models import MaterialDetail, MaterialPage, SourceTextPage
 from domain_kg.materials.models import (
     AddMaterial,
     IngestReceipt,
@@ -174,6 +181,68 @@ def register_tools(server: MCPServer[None], runtime: ServiceRuntime | None) -> N
         current = await access(command.kg_ids, Action.SEARCH, org_id)
         result = await services().search.search(current, command)
         return output(result, f"{len(result.results)} visible evidence results; {result.status}.")
+
+    @tool("search_entities", read=True)
+    async def search_entities(
+        kg_id: UUID,
+        query: Annotated[str, Field(min_length=1, max_length=300)],
+        limit: Annotated[int, Field(ge=1, le=50)] = 20,
+        filters: SearchFilters = DEFAULT_FILTERS,
+        org_id: UUID | None = None,
+    ) -> Annotated[CallToolResult, EntityMatches]:
+        """Find visible topics by name or alias. Use the returned IDs to explore relationships."""
+        current = await access((kg_id,), Action.READ, org_id)
+        result = await services().graph.search_entities(current, kg_id, query, filters, limit=limit)
+        return output(result, f"{len(result.items)} visible topics.")
+
+    @tool("list_entity_evidence", read=True)
+    async def entity_evidence(
+        kg_id: UUID,
+        entity_id: UUID,
+        offset: Annotated[int, Field(ge=0, le=20000)] = 0,
+        limit: Annotated[int, Field(ge=1, le=25)] = 10,
+        filters: SearchFilters = DEFAULT_FILTERS,
+        org_id: UUID | None = None,
+    ) -> Annotated[CallToolResult, EntityEvidencePage]:
+        """Read authorized passages for an entity and citation IDs for their source context."""
+        current = await access((kg_id,), Action.READ, org_id)
+        result = await services().graph.entity_evidence(
+            current, kg_id, entity_id, filters, offset=offset, limit=limit
+        )
+        return output(result, f"{len(result.items)} visible source observations.")
+
+    @tool("read_source_text", read=True)
+    async def read_source_text(
+        kg_id: UUID,
+        material_id: UUID,
+        version_id: UUID | None = None,
+        offset: Annotated[int, Field(ge=0, le=20000)] = 0,
+        limit: Annotated[int, Field(ge=1, le=25)] = 10,
+        include_unverified: bool = False,
+        org_id: UUID | None = None,
+    ) -> Annotated[CallToolResult, SourceTextPage]:
+        """Read parsed passages for an authorized material version, including source locations."""
+        current = await access((kg_id,), Action.READ, org_id)
+        result = await services().inspection.text_page(
+            current, kg_id, material_id, version_id, offset=offset, limit=limit,
+            include_unverified=include_unverified,
+        )
+        return output(result, f"{len(result.chunks)} visible source passages.")
+
+    @tool("get_graph_topology", read=True)
+    async def get_graph_topology(
+        kg_id: UUID,
+        offset: Annotated[int, Field(ge=0, le=20000)] = 0,
+        limit: Annotated[int, Field(ge=1, le=25)] = 10,
+        filters: SearchFilters = DEFAULT_FILTERS,
+        org_id: UUID | None = None,
+    ) -> Annotated[CallToolResult, GraphTopology]:
+        """Count visible entities and links and browse connected groups of related topics."""
+        current = await access((kg_id,), Action.READ, org_id)
+        result = await services().graph.topology(
+            current, kg_id, filters, offset=offset, limit=limit
+        )
+        return output(result, f"{result.nodes} topics, {result.group_count} related groups.")
 
     @tool("get_node", read=True)
     async def get_node(

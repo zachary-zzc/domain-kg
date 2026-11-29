@@ -1,4 +1,28 @@
-# Administration console
+# Domain KG website and workspace
+
+The public homepage is at `/`. Open `/knowledge-bases` for the case directory or
+`/guide` for the Chinese and English workflow guide. Sign in to `/admin` to manage
+the knowledge bases you can access. The Phage case links to its existing atlas
+while the native data is pending. After publishing that corpus as a native KG,
+set `DOMAIN_KG_PHAGE_DEMO_KG_ID` to its published KG ID and grant the intended
+readers access. The case then opens the native workspace through normal policy.
+
+Create a workspace using an approved storage profile, schema and model
+configuration. Creating the empty workspace takes zero model tokens. The source
+review shows total, input and output token estimates before adding, replacing,
+reprocessing or retrying sources. Estimates are calculated in the browser using
+the selected originals' UTF-8 or file sizes and typical extraction and embedding
+overhead. PDFs, Office files and images have wider ranges. Estimates make no
+provider calls. Actual usage, including retries, remains in the existing
+provider usage records.
+
+In Graph Explorer, search by a topic name or alias and open the matching topic
+to see its relationships. Supporting passages are paginated and link to
+citations. Source pages link to paginated parsed text for the selected version.
+Related topics show simple groups and direct connection counts calculated from
+the caller's visible graph within the normal graph read budget.
+
+## Source workflow
 
 The Sources workspace (`/admin/kgs/{kg_id}/materials`) separates Published,
 Processing, Needs attention, and Removed views. Add sources opens one inline panel
@@ -11,7 +35,7 @@ Legacy folder, add and pending/removed links redirect here. Task history is a
 secondary screen for source processing and other KG operations, filtered by state.
 
 Selection now starts a metadata/local-byte preflight automatically; it never
-uploads until the user chooses Upload and construct KG. A named choose button
+uploads until the user reviews the token estimate and confirms the build. A named choose button
 shows the selected folder/file count instead of relying on the operating system's
 file-input text. A completed review collapses selection controls to keep the
 primary action visible. The default table excludes skipped/unchanged files;

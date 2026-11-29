@@ -1689,3 +1689,33 @@ progress {
 .bulk-review .form-actions { justify-content:flex-end; margin-bottom:0; }
 .parser-settings fieldset { border:0; padding:0; margin:0; min-width:0; }
 .parser-settings .form-row { align-items:start; }
+
+/* Shared palette with the public directory. */
+:root {
+  font-size: 16px;
+  --accent: #343977;
+  --ink: #1e243c;
+  --muted: #526077;
+  --line: #dfe3e9;
+  color: var(--ink);
+  background: #f8f7f2;
+}
+.sidebar { background: #222947; color: #e5e8f6; }
+.sidebar a, .sidebar .nav-heading { color: #e5e8f6; }
+.sidebar nav a:hover { background: #333d64; }
+.sidebar nav a[aria-current="page"] { background: #e4e7f6; color: #222947; }
+.sidebar .brand-mark { border-color: #90b8b9; color: #c7ebe3; }
+.sidebar .kg-switch { background: #313a5f; border-color: #505a7d; }
+.sidebar .sidebar-note { color: #cad5ea; }
+.topbar { background: #fff; border-color: var(--line); }
+.page-heading h1 { font-family: Georgia, "Songti SC", "Noto Serif CJK SC", serif; }
+.build-estimate { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: .55rem; margin: 1rem 0; }
+.build-estimate div { padding: .65rem; background: #eef0f8; border-radius: .4rem; }
+.build-estimate dt { font-size: .875rem; color: var(--muted); }
+.build-estimate dd { margin: 0; font-weight: 700; overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
+@media (max-width: 580px) { .build-estimate { grid-template-columns: 1fr; } }
+.topic-search { margin-bottom: 1rem; }
+.topic-search label { margin: 0; }
+.topic-search input { max-width: 26rem; }
+.topic-list { padding-inline-start: 1.25rem; }
+.topic-list li + li { margin-top: .5rem; }

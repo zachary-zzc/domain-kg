@@ -17,6 +17,10 @@ REQUIRED = {
     "restore_material",
     "get_job",
     "search",
+    "search_entities",
+    "list_entity_evidence",
+    "read_source_text",
+    "get_graph_topology",
     "get_node",
     "get_subgraph",
     "update_node",
@@ -142,3 +146,16 @@ async def test_argument_identity_or_unknown_fields_are_rejected_without_echoing_
         },
     )
     assert unknown.is_error and unknown.structured_content["code"] == "VALIDATION_ERROR"
+
+
+async def test_topics_evidence_and_text_require_a_verified_caller():
+    server = SafeMCPServer("knowledge-base-exploration")
+    register_tools(server, None)
+    for tool, selector in (
+        ("search_entities", {"query": "example"}),
+        ("list_entity_evidence", {"entity_id": str(uuid4())}),
+        ("read_source_text", {"material_id": str(uuid4())}),
+        ("get_graph_topology", {}),
+    ):
+        result = await server.call_tool("domain_kg_" + tool, {"kg_id": str(uuid4())} | selector)
+        assert result.is_error and result.structured_content["code"] == "UNAUTHENTICATED"

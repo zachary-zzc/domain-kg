@@ -1,3 +1,4 @@
+import {confirmBuild, inlineSource} from "./build-review.js";
 import {fileMediaType} from "./file-types.js";
 "use strict";
 window.addEventListener("pageshow", function(event) {
@@ -52,28 +53,37 @@ function uploadFailureText(error, form) {
 
 document.addEventListener("submit", async function(event) {
   const form = event.target;
-  if (!(form instanceof HTMLFormElement) || !form.hasAttribute("data-source-form")) return;
-  const input = form.querySelector("[data-source-file]");
-  if (!input || !input.files || !input.files.length) return;
+  if (!(form instanceof HTMLFormElement) || !form.matches("[data-source-form], [data-import-text], [data-build-job]")) return;
   event.preventDefault();
   if (form.dataset.uploading === "true") return;
   const status = form.querySelector("[data-upload-status]");
   const message = text => { if (status) status.textContent = text; };
-  const file = input.files[0];
-  if (file.size === 0 || file.size > 50 * 1024 * 1024) {
+  const file = form.querySelector("[data-source-file]")?.files[0];
+  const inline = form.elements.namedItem("inline_text")?.value || "";
+  if (file && (file.size === 0 || file.size > 50 * 1024 * 1024)) {
     message(form.dataset.emptyMessage || "Choose a nonempty file up to 50 MiB."); return;
   }
-  if (form.elements.namedItem("inline_text").value.length) {
+  if (file && inline.trim()) {
+    message(form.dataset.sourceMessage || "Choose one source input before continuing."); return;
+  }
+  const button = form.querySelector("button[type=submit]");
+  if (!file && !inline.trim() && !form.hasAttribute("data-build-job")) {
     message(form.dataset.sourceMessage || "Choose one source input before continuing."); return;
   }
   form.dataset.uploading = "true";
-  const button = form.querySelector("button[type=submit]");
   if (button) button.disabled = true;
+  let submitted = false;
   try {
+    const type = file && (fileMediaType(file) || file.type || "application/octet-stream");
+    const source = file ? {bytes: file.size, mediaType: type} :
+      form.hasAttribute("data-build-job") ? {
+        bytes: Number.parseInt(form.dataset.buildBytes, 10), mediaType: form.dataset.buildMedia
+      } : inlineSource(inline);
+    if (!await confirmBuild([source])) return;
+    if (!file) { form.submit(); submitted = true; return; }
     message(form.dataset.uploadMessage || "Checking and uploading the original…");
     const digest = await crypto.subtle.digest("SHA-256", await file.arrayBuffer());
     const sha = Array.from(new Uint8Array(digest), x => x.toString(16).padStart(2, "0")).join("");
-    const type = fileMediaType(file) || file.type || "application/octet-stream";
     const url = new URL(form.dataset.uploadUrl, window.location.origin);
     if (url.origin !== window.location.origin) throw new Error("invalid upload origin");
     url.search = new URLSearchParams({media_type: type, sha256: sha, size_bytes: String(file.size),
@@ -89,17 +99,34 @@ document.addEventListener("submit", async function(event) {
     form.elements.namedItem("upload_id").value = uploaded.upload_id;
     message(form.dataset.preservedMessage || "Original preserved. Starting processing…");
     form.submit();
+    submitted = true;
   } catch (error) {
     message(uploadFailureText(error, form));
-    form.dataset.uploading = "false";
-    if (button) button.disabled = false;
+  } finally {
+    if (!submitted) {
+      form.dataset.uploading = "false";
+      if (button) button.disabled = false;
+    }
   }
 });
+
+function enableBuildReview() {
+  if (!document.querySelector("[data-build-review]")) return;
+  for (const entry of document.querySelectorAll("[data-build-entry]")) {
+    if (!entry.dataset.buildReady) {
+      entry.dataset.buildReady = "true";
+      entry.disabled = false;
+    }
+  }
+}
+
+enableBuildReview();
+document.addEventListener("htmx:afterSwap", enableBuildReview);
 
 // Disable repeat submission only after native constraint validation has succeeded.
 document.addEventListener("submit", function(event) {
   const form = event.target;
-  if (!(form instanceof HTMLFormElement) || !form.hasAttribute("data-busy-form")) return;
+  if (event.defaultPrevented || !(form instanceof HTMLFormElement) || !form.hasAttribute("data-busy-form")) return;
   const button = form.querySelector("button[type=submit]");
   if (button) button.disabled = true;
 });

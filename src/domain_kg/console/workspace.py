@@ -187,6 +187,33 @@ def workspace_router(runtime: ServiceRuntime) -> APIRouter:
             scope=scope,
         )
 
+    @router.get("/kgs/{kg_id}/materials/{material_id}/text")
+    async def source_text(
+        request: Request,
+        kg_id: UUID,
+        material_id: UUID,
+        version_id: UUID | None = None,
+        offset: Annotated[int, Query(ge=0, le=20000)] = 0,
+        include_unverified: bool = False,
+    ) -> HTMLResponse:
+        filters = filters_for(include_unverified, material_id, version_id)
+        session, access, scope = await read_context(runtime, request, kg_id, filters)
+        text = await runtime.inspection.text_page(
+            access, kg_id, material_id, version_id, offset=offset, limit=10,
+            include_unverified=include_unverified,
+        )
+        return await page(
+            runtime, session, access, "source_text.html",
+            {
+                "title": "Read parsed text",
+                "kg": await runtime.catalog.get_kg(access, kg_id),
+                "text": text,
+                "include_unverified": include_unverified,
+                "previous_offset": max(0, offset - 10) if offset else None,
+            },
+            scope=scope,
+        )
+
     @router.get("/kgs/{kg_id}/search")
     async def search(
         request: Request,

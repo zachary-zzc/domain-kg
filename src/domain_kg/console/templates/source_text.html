@@ -1,0 +1,17 @@
+{% extends "base.html" %}
+{% set source_query = 'version_id=' ~ text.version_id ~ '&include_unverified=' ~ ('true' if include_unverified else 'false') %}
+{% block page_actions %}<a class="button quiet" href="/admin/kgs/{{ kg.id }}/materials/{{ text.material_id }}?{{ source_query }}">{{ _('Back to source') }}</a>{% endblock %}
+{% block content %}
+<section class="panel">
+<p>{{ _('Text extracted from this source is shown in passages. Some passages overlap to preserve context.') }}</p>
+{% for chunk in text.chunks %}
+<article class="source-excerpt">
+{% if chunk.spans and chunk.spans[0].location.page %}<p class="field-help">{{ _('Page') }} {{ chunk.spans[0].location.page }}</p>{% endif %}
+{% if chunk.spans and chunk.spans[0].location.text_origin == 'vision' %}<p class="badge">{{ label('model_interpreted') }}</p>{% endif %}
+<pre>{{ chunk.text }}</pre>
+</article>
+{% else %}<p>{{ _('No visible source context.') }}</p>{% endfor %}
+</section>
+<nav>{% if previous_offset is not none %}<a href="?{{ source_query }}&amp;offset={{ previous_offset }}">{{ _('Previous page') }}</a>{% endif %}
+{% if text.next_offset is not none %}<a href="?{{ source_query }}&amp;offset={{ text.next_offset }}">{{ _('Next page') }}</a>{% endif %}</nav>
+{% endblock %}

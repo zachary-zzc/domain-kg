@@ -59,3 +59,49 @@ class SubgraphView(FrozenModel):
     nodes: tuple[NodeView, ...]
     edges: tuple[EdgeView, ...]
     truncation: bool = False
+
+
+class EntityMatch(FrozenModel):
+    id: UUID
+    name: str
+    entity_types: tuple[str, ...]
+
+
+class EntityMatches(FrozenModel):
+    kg_id: UUID
+    revision: int
+    items: tuple[EntityMatch, ...]
+
+
+class EntityEvidenceItem(FrozenModel):
+    id: UUID
+    citation_id: UUID
+    material_id: UUID
+    version_id: UUID
+    spans: tuple[Span, ...]
+    import_origin: ImportOrigin | None = None
+
+
+class EntityEvidencePage(FrozenModel):
+    kg_id: UUID
+    entity_id: UUID
+    revision: int
+    items: tuple[EntityEvidenceItem, ...]
+    next_offset: int | None
+
+
+class RelatedTopicGroup(FrozenModel):
+    size: int
+    examples: tuple[EntityMatch, ...]
+
+
+class GraphTopology(FrozenModel):
+    kg_id: UUID
+    revision: int
+    nodes: int
+    links: int
+    isolated_nodes: int
+    group_count: int
+    neighbor_distribution: dict[int, int]
+    groups: tuple[RelatedTopicGroup, ...]
+    next_offset: int | None

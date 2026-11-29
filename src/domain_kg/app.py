@@ -1,5 +1,6 @@
 """Protected HTTP and MCP surfaces over the same application services."""
 
+import hmac
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from typing import Any
@@ -19,10 +20,12 @@ from pydantic import AnyHttpUrl
 from pymongo import AsyncMongoClient
 from pymongo.errors import PyMongoError
 
+from domain_kg.adapters.phagerag import PhageRagAdapter
 from domain_kg.catalog.backends import BackendRegistry, approved_from_settings
 from domain_kg.catalog.routes import catalog_router
 from domain_kg.catalog.service import CatalogService
 from domain_kg.console.i18n import ConsoleLocaleMiddleware
+from domain_kg.console.portal import portal_router
 from domain_kg.console.rendering import ROOT as CONSOLE_ROOT
 from domain_kg.console.rendering import error_page
 from domain_kg.console.routes import console_router
@@ -52,15 +55,103 @@ class DenyAllVerifier(TokenVerifier):
         return None
 
 
-def create_app(
+class StaticBearerTokenVerifier(TokenVerifier):
+    """Lightweight constant-time bearer verifier for standalone PhageRAG MCP mode."""
+
+    def __init__(self, expected_token: str) -> None:
+        self._expected = expected_token
+
+    async def verify_token(self, token: str) -> AccessToken | None:
+        if hmac.compare_digest(token.encode(), self._expected.encode()):
+            return AccessToken(
+                token=token,
+                client_id="phagerag-mcp-client",
+                scopes=["domain_kg:read"],
+            )
+        return None
+
+
+def _create_phagerag_only_app(
     settings: Settings,
+    *,
+    phagerag_adapter: PhageRagAdapter | None = None,
+) -> FastAPI:
+    from domain_kg.transport.mcp_common import MCPTools
+    from domain_kg.transport.mcp_phagerag import register_phagerag_tools
+
+    if phagerag_adapter is not None:
+        adapter = phagerag_adapter
+    else:
+        if not settings.phagerag_api_url.strip():
+            raise ValueError(
+                "DOMAIN_KG_PHAGERAG_API_URL must be set when DOMAIN_KG_PHAGERAG_ONLY=true"
+            )
+        adapter = PhageRagAdapter(
+            settings.phagerag_api_url,
+            read_token=settings.phagerag_read_token.get_secret_value(),
+            timeout_seconds=settings.phagerag_timeout_seconds,
+        )
+
+    public_url = str(settings.public_url).rstrip("/")
+    static_token = settings.phagerag_mcp_token.get_secret_value().strip()
+    if not static_token:
+        raise ValueError("DOMAIN_KG_PHAGERAG_MCP_TOKEN is required in standalone mode")
+    server: MCPServer[None] = SafeMCPServer(
+        "phagerag_mcp",
+        version="0.1.0",
+        token_verifier=StaticBearerTokenVerifier(static_token),
+        auth=AuthSettings(
+            issuer_url=AnyHttpUrl(public_url),
+            resource_server_url=AnyHttpUrl(f"{public_url}/mcp"),
+            required_scopes=["domain_kg:read"],
+            validate_token_resource=False,
+        ),
+    )
+    register_phagerag_tools(MCPTools(server, None), adapter)
+    mcp_app = server.streamable_http_app(
+        json_response=True,
+        stateless_http=True,
+        transport_security=TransportSecuritySettings(
+            enable_dns_rebinding_protection=True,
+            allowed_hosts=[urlsplit(public_url).netloc],
+            allowed_origins=[public_url],
+        ),
+    )
+
+    @asynccontextmanager
+    async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
+        async with server.session_manager.run():
+            yield
+
+    app = FastAPI(title="PhageRAG MCP Server (domain-kg)", version="0.1.0", lifespan=lifespan)
+
+    @app.get("/health")
+    @app.get("/healthz")
+    async def health() -> dict[str, Any]:
+        return {
+            "status": "ok",
+            "mode": "phagerag_only",
+            "auth": "bearer",
+        }
+
+    app.mount("/", mcp_app)
+    return app
+
+
+def create_app(
+    settings: Settings | None = None,
     *,
     token_verifier: TokenVerifier | None = None,
     identity_repository: IdentityRepository | None = None,
     oidc_http_client: httpx.AsyncClient | None = None,
     catalog_service: CatalogService | None = None,
     providers: ProviderService | None = None,
+    phagerag_adapter: PhageRagAdapter | None = None,
 ) -> FastAPI:
+    resolved = settings or Settings()
+    if resolved.phagerag_only:
+        return _create_phagerag_only_app(resolved, phagerag_adapter=phagerag_adapter)
+    settings = resolved
     mongo_client: AsyncMongoClient[dict[str, Any]] | None = None
     http_client = None
     identity = None
@@ -239,6 +330,10 @@ def create_app(
             ),
         )
 
+    app.include_router(portal_router(settings))
+    app.mount(
+        "/admin/static", StaticFiles(directory=CONSOLE_ROOT / "static"), name="console-static"
+    )
     if identity is not None:
         app.include_router(identity_router(identity))
         app.include_router(bridge_router(identity))
@@ -249,11 +344,6 @@ def create_app(
         if services is not None:
             app.include_router(service_router(services))
             app.include_router(console_router(services))
-            app.mount(
-                "/admin/static",
-                StaticFiles(directory=CONSOLE_ROOT / "static"),
-                name="console-static",
-            )
 
     @app.middleware("http")
     async def private_identity_responses(request: Request, call_next: Any) -> Any:

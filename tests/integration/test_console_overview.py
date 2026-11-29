@@ -71,6 +71,23 @@ async def test_source_scoped_overview_is_bilingual_and_denies_nonmembers(
                             str(source.version_id) in n["href"] for n in parser.value["nodes"]
                         )
                         assert result.headers["content-language"] == language
+                    search = await browser.get(url, params=params | {"q": "Alpha"})
+                    topics = await browser.get(url + "/topics", params=params)
+                    material = f"/admin/kgs/{job.kg_id}/materials/{source.material_id}/text"
+                    parsed = await browser.get(
+                        material, params={"version_id": str(source.version_id)}
+                    )
+                    if role == "denied":
+                        assert all(item.status_code == 404 for item in (search, topics, parsed))
+                    else:
+                        assert all(item.status_code == 200 for item in (search, topics, parsed))
+                        assert "Alpha" in search.text and "Beta" not in search.text
+                        assert "Alpha" in topics.text
+                        assert "Alpha" in parsed.text
+                        node = next(row for row in parser.value["nodes"] if row["name"] == "Alpha")
+                        path, _, query = node["href"].partition("?")
+                        passages = await browser.get(f"{path}/evidence?{query}")
+                        assert passages.status_code == 200 and "/admin/citations/" in passages.text
                     if role != "denied":
                         hidden = await browser.get(url, params={"material_id": str(uuid4())})
                         assert "Alpha" not in hidden.text and "Beta" not in hidden.text

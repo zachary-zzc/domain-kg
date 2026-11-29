@@ -337,3 +337,25 @@ def test_human_identity_retains_opaque_endpoints_without_reviving_source_fields(
         (), retained.curations,
     )
     assert repository.node(supported_only, alpha) is None
+
+
+def test_topic_groups_and_search_use_only_the_source_filtered_graph():
+    from domain_kg.graph.exploration import matching_entities, topology
+
+    data, alpha, beta, gamma, a, _, _ = graph_fixture()
+    source = next(item for item in data.scope.visible_sources if item.material_id == a)
+    only_a = GraphData(
+        data.scope.model_copy(
+            update={"filters": SearchFilters(material_ids=(a,)), "visible_sources": (source,)}
+        ),
+        tuple(row for row in data.rows if row.source == source),
+        data.curations,
+    )
+    assert matching_entities(data, "ＢＥＴＡ") in ((alpha, beta), (beta, alpha))
+    assert matching_entities(only_a, "ＢＥＴＡ") == (alpha,)
+    result = topology(only_a, GraphRepository(None, None), offset=0, limit=1)
+    assert result.nodes == 2
+    assert result.links == 1
+    assert result.neighbor_distribution == {1: 2}
+    assert {item.id for item in result.groups[0].examples} == {alpha, gamma}
+    assert result.next_offset is None

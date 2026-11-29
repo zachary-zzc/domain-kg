@@ -3,6 +3,8 @@
 from typing import Literal
 from uuid import UUID
 
+from pydantic import Field
+
 from domain_kg.imports.provenance import ImportOrigin
 from domain_kg.ingestion.models import ImageOrigin, ParsedChunk
 from domain_kg.materials.models import MaterialMetadata
@@ -15,6 +17,7 @@ class MaterialSummary(FrozenModel):
     revision: NonNegative
     active_version_id: UUID
     metadata: MaterialMetadata
+    size_bytes: NonNegative | None = Field(default=None, exclude_if=lambda value: value is None)
     import_origin: ImportOrigin | None = None
 
 
@@ -52,3 +55,12 @@ class MaterialDetail(FrozenModel):
     chunks_truncated: bool = False
     images: tuple[ImageSourceView, ...] = ()
     import_origin: ImportOrigin | None = None
+
+
+class SourceTextPage(FrozenModel):
+    kg_id: UUID
+    material_id: UUID
+    version_id: UUID
+    revision: NonNegative
+    chunks: tuple[ParsedChunk, ...]
+    next_offset: NonNegative | None

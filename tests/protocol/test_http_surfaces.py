@@ -15,6 +15,10 @@ async def test_http_discovery_includes_search_curation_jobs_and_lifecycle():
     paths = app.openapi()["paths"]
     for path in (
         "/api/v1/search",
+        "/api/v1/kgs/{kg_id}/entities/search",
+        "/api/v1/kgs/{kg_id}/nodes/{entity_id}/evidence",
+        "/api/v1/kgs/{kg_id}/materials/{material_id}/text",
+        "/api/v1/kgs/{kg_id}/graph-topology",
         "/api/v1/kgs/{kg_id}/provider",
         "/api/v1/kgs/{kg_id}/nodes/{entity_id}",
         "/api/v1/kgs/{kg_id}/subgraph",

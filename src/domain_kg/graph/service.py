@@ -4,8 +4,21 @@ from uuid import UUID
 
 from domain_kg.engine.scope import EligibilityResolver
 from domain_kg.errors import DomainError, ErrorCode, inaccessible_reference
-from domain_kg.graph.repository import GraphRepository
-from domain_kg.graph.views import NodeView, SubgraphView
+from domain_kg.graph.exploration import (
+    compact_entity,
+    matching_entities,
+    topology,
+    visible_entity_ids,
+)
+from domain_kg.graph.repository import GraphData, GraphRepository
+from domain_kg.graph.views import (
+    EntityEvidenceItem,
+    EntityEvidencePage,
+    EntityMatches,
+    GraphTopology,
+    NodeView,
+    SubgraphView,
+)
 from domain_kg.graph.visibility_models import NodeFence
 from domain_kg.identity.models import AccessContext
 from domain_kg.jobs.queue import JobQueue
@@ -52,13 +65,7 @@ class GraphService:
             kg_id,
         )
         data = await self.repository.open(scope)
-        identifiers = {data.entity_id(e.entity.id, e.material_id) for e in data.observations}
-        identifiers.update(
-            data.entity_id(n.entity.id, context)
-            for n in data.manual_nodes
-            for context in data.node_contexts(n)
-        )
-        visible = sorted(identifiers, key=str)
+        visible = sorted(visible_entity_ids(data), key=str)
         selected = visible[page_index * 200 : (page_index + 1) * 200]
         if not selected:
             await self.resolver.revalidate(scope)
@@ -98,6 +105,86 @@ class GraphService:
         if node is None:
             raise inaccessible_reference()
         return node
+
+    async def _visible_graph(
+        self, access: AccessContext, kg_id: UUID, filters: SearchFilters
+    ) -> GraphData:
+        scope = await self.resolver.resolve(
+            access, SearchRequest(kg_ids=(kg_id,), query="graph", filters=filters), kg_id
+        )
+        return await self.repository.open(scope)
+
+    async def search_entities(
+        self, access: AccessContext, kg_id: UUID, query: str, filters: SearchFilters, *, limit: int
+    ) -> EntityMatches:
+        if not query.strip() or len(query) > 300 or not 1 <= limit <= 50:
+            raise DomainError(ErrorCode.VALIDATION_ERROR, "Invalid entity search.")
+        data = await self._visible_graph(access, kg_id, filters)
+        results = tuple(
+            compact_entity(node)
+            for identifier in matching_entities(data, query)[:limit]
+            if (node := self.repository.node(data, identifier)) is not None
+        )
+        await self.resolver.revalidate(data.scope)
+        return EntityMatches(kg_id=kg_id, revision=data.scope.current_view.revision, items=results)
+
+    async def entity_evidence(
+        self,
+        access: AccessContext,
+        kg_id: UUID,
+        entity_id: UUID,
+        filters: SearchFilters,
+        *,
+        offset: int,
+        limit: int,
+    ) -> EntityEvidencePage:
+        from domain_kg.imports.evidence import source_origin
+        from domain_kg.retrieval.graph import source_citation
+
+        if not 0 <= offset <= 20_000 or not 1 <= limit <= 25:
+            raise DomainError(ErrorCode.VALIDATION_ERROR, "Invalid evidence page.")
+        data = await self._visible_graph(access, kg_id, filters)
+        node = self.repository.node(data, entity_id)
+        if node is None:
+            raise inaccessible_reference()
+        rows = sorted(
+            (
+                item for item in data.observations
+                if data.entity_id(item.entity.id, item.material_id) == node.id
+            ),
+            key=lambda item: str(item.id),
+        )
+        items = tuple(
+            EntityEvidenceItem(
+                id=item.id,
+                citation_id=source_citation(
+                    item.org_id, kg_id, item.material_id, item.version_id, item.chunk_id
+                ),
+                material_id=item.material_id,
+                version_id=item.version_id,
+                spans=item.spans,
+                import_origin=source_origin(data.scope, item),
+            )
+            for item in rows[offset : offset + limit]
+        )
+        await self.resolver.revalidate(data.scope)
+        return EntityEvidencePage(
+            kg_id=kg_id,
+            entity_id=node.id,
+            revision=data.scope.current_view.revision,
+            items=items,
+            next_offset=offset + limit if offset + limit < len(rows) else None,
+        )
+
+    async def topology(
+        self, access: AccessContext, kg_id: UUID, filters: SearchFilters, *, offset: int, limit: int
+    ) -> GraphTopology:
+        if not 0 <= offset <= 20_000 or not 1 <= limit <= 25:
+            raise DomainError(ErrorCode.VALIDATION_ERROR, "Invalid related topics page.")
+        data = await self._visible_graph(access, kg_id, filters)
+        result = topology(data, self.repository, offset=offset, limit=limit)
+        await self.resolver.revalidate(data.scope)
+        return result
 
     async def subgraph(self, access: AccessContext, request: SubgraphRequest) -> SubgraphView:
         request = SubgraphRequest.model_validate(request)

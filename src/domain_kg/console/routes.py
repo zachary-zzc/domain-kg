@@ -13,7 +13,6 @@ from domain_kg.console.curation import curation_router
 from domain_kg.console.exports import export_router
 from domain_kg.console.forms import read_form
 from domain_kg.console.grants import grant_router
-from domain_kg.console.i18n import language_router
 from domain_kg.console.identity_bridge import identity_bridge_router
 from domain_kg.console.jobs import job_router
 from domain_kg.console.material_commands import material_command_router
@@ -25,7 +24,7 @@ from domain_kg.console.rendering import browser_session, html, page
 from domain_kg.console.setup import setup_router
 from domain_kg.console.team import team_router
 from domain_kg.console.workspace import workspace_router
-from domain_kg.errors import DomainError, ErrorCode
+from domain_kg.errors import DomainError, ErrorCode, inaccessible_reference
 from domain_kg.identity.models import Action
 from domain_kg.models import PageRequest
 from domain_kg.transport.runtime import ServiceRuntime
@@ -33,7 +32,6 @@ from domain_kg.transport.runtime import ServiceRuntime
 
 def console_router(runtime: ServiceRuntime) -> APIRouter:
     router = APIRouter(prefix="/admin")
-    router.include_router(language_router())
     router.include_router(batch_router(runtime))
     router.include_router(setup_router(runtime))
     router.include_router(model_settings_router(runtime))
@@ -56,7 +54,13 @@ def console_router(runtime: ServiceRuntime) -> APIRouter:
         request: Request, cursor: str | None = None, lifecycle: Literal["deleted"] | None = None
     ) -> HTMLResponse:
         if not request.cookies.get("domain_kg_session"):
-            return html("login.html", {"title": "Domain KG"})
+            return html(
+                "login.html",
+                {
+                    "title": "Domain KG",
+                    "registration": runtime.identity.settings.oidc_registration_enabled,
+                },
+            )
         session = await browser_session(runtime, request)
         access = await runtime.access(session.principal, (), Action.LIST_KGS, session.member.org_id)
         result = await runtime.catalog.list_kgs(
@@ -73,6 +77,22 @@ def console_router(runtime: ServiceRuntime) -> APIRouter:
                 "lifecycle": lifecycle,
             },
         )
+
+    @router.get("/cases/phage", include_in_schema=False)
+    async def phage(request: Request) -> RedirectResponse:
+        kg_id = runtime.identity.settings.phage_demo_kg_id
+        if kg_id is None:
+            raise inaccessible_reference()
+        if not request.cookies.get("domain_kg_session"):
+            return RedirectResponse("/auth/login", status_code=303)
+        session = await browser_session(runtime, request)
+        access = await runtime.access(
+            session.principal, (kg_id,), Action.READ, session.member.org_id
+        )
+        value = await runtime.catalog.get_kg(access, kg_id)
+        if value["state"] not in ("ready", "read_only") or not value["published_revision"]:
+            raise inaccessible_reference()
+        return RedirectResponse(f"/admin/kgs/{kg_id}", status_code=303)
 
     @router.get("/kgs/{kg_id}")
     async def kg(request: Request, kg_id: UUID) -> HTMLResponse:

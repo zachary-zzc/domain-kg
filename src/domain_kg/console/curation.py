@@ -35,6 +35,16 @@ RELATION_FIELDS = {
 def curation_router(runtime: ServiceRuntime) -> APIRouter:
     router = APIRouter()
 
+    def source_query(
+        include_unverified: bool, material_id: UUID | None, version_id: UUID | None
+    ) -> str:
+        values = {"include_unverified": str(include_unverified).lower()}
+        if material_id is not None:
+            values["material_id"] = str(material_id)
+        if version_id is not None:
+            values["version_id"] = str(version_id)
+        return urlencode(values)
+
     @router.get("/kgs/{kg_id}/graph")
     async def overview(
         request: Request,
@@ -43,21 +53,23 @@ def curation_router(runtime: ServiceRuntime) -> APIRouter:
         material_id: UUID | None = None,
         version_id: UUID | None = None,
         page_index: Annotated[int, Query(ge=0, le=999)] = 0,
+        q: Annotated[str, Query(max_length=300)] = "",
     ) -> HTMLResponse:
         filters = filters_for(include_unverified, material_id, version_id)
         session, access, scope = await read_context(runtime, request, kg_id, filters)
-        view, total = await runtime.graph.overview(access, kg_id, filters, page_index=page_index)
+        query = source_query(include_unverified, material_id, version_id)
+        q = q.strip()
+        matches = (
+            await runtime.graph.search_entities(access, kg_id, q, filters, limit=25) if q else None
+        )
+        view, total = (
+            await runtime.graph.overview(access, kg_id, filters, page_index=page_index)
+            if matches is None
+            else (None, len(matches.items))
+        )
 
         def page_link(index: int) -> str:
-            values = {
-                "page_index": str(index),
-                "include_unverified": str(include_unverified).lower(),
-            }
-            if material_id is not None:
-                values["material_id"] = str(material_id)
-            if version_id is not None:
-                values["version_id"] = str(version_id)
-            return f"/admin/kgs/{kg_id}/graph?" + urlencode(values)
+            return f"/admin/kgs/{kg_id}/graph?{query}&page_index={index}"
 
         return await page(
             runtime,
@@ -68,6 +80,12 @@ def curation_router(runtime: ServiceRuntime) -> APIRouter:
                 "title": "Graph explorer",
                 "kg": await runtime.catalog.get_kg(access, kg_id),
                 "total_nodes": total,
+                "entity_query": q,
+                "matches": matches,
+                "source_query": query,
+                "material_id": material_id,
+                "version_id": version_id,
+                "include_unverified": include_unverified,
                 "next_href": page_link(page_index + 1) if (page_index + 1) * 200 < total else None,
                 "previous_href": page_link(page_index - 1) if page_index > 0 else None,
                 "graph_data": graph_data(
@@ -79,7 +97,59 @@ def curation_router(runtime: ServiceRuntime) -> APIRouter:
                     version_id=version_id,
                     max_nodes=200,
                     max_edges=400,
-                ),
+                ) if view is not None else None,
+            },
+            scope=scope,
+        )
+
+    @router.get("/kgs/{kg_id}/graph/topics")
+    async def topics(
+        request: Request,
+        kg_id: UUID,
+        offset: Annotated[int, Query(ge=0, le=20000)] = 0,
+        include_unverified: bool = False,
+        material_id: UUID | None = None,
+        version_id: UUID | None = None,
+    ) -> HTMLResponse:
+        filters = filters_for(include_unverified, material_id, version_id)
+        session, access, scope = await read_context(runtime, request, kg_id, filters)
+        structure = await runtime.graph.topology(access, kg_id, filters, offset=offset, limit=10)
+        return await page(
+            runtime, session, access, "related_topics.html",
+            {
+                "title": "Related topics",
+                "kg": await runtime.catalog.get_kg(access, kg_id),
+                "structure": structure,
+                "source_query": source_query(include_unverified, material_id, version_id),
+                "previous_offset": max(0, offset - 10) if offset else None,
+            },
+            scope=scope,
+        )
+
+    @router.get("/kgs/{kg_id}/nodes/{entity_id}/evidence")
+    async def evidence(
+        request: Request,
+        kg_id: UUID,
+        entity_id: UUID,
+        offset: Annotated[int, Query(ge=0, le=20000)] = 0,
+        include_unverified: bool = False,
+        material_id: UUID | None = None,
+        version_id: UUID | None = None,
+    ) -> HTMLResponse:
+        filters = filters_for(include_unverified, material_id, version_id)
+        session, access, scope = await read_context(runtime, request, kg_id, filters)
+        evidence_items = await runtime.graph.entity_evidence(
+            access, kg_id, entity_id, filters, offset=offset, limit=10
+        )
+        return await page(
+            runtime, session, access, "entity_evidence.html",
+            {
+                "title": "Supporting passages",
+                "kg": await runtime.catalog.get_kg(access, kg_id),
+                "evidence": evidence_items,
+                "source_query": source_query(include_unverified, material_id, version_id),
+                "include_unverified": include_unverified,
+                "previous_offset": max(0, offset - 10) if offset else None,
             },
             scope=scope,
         )

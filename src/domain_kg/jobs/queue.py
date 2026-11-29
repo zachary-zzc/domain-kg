@@ -1145,6 +1145,8 @@ class JobQueue:
                     title=canonical.title,
                     source=proposed.get("source"),
                     sha256=blob.sha256,
+                    size_bytes=blob.size_bytes,
+                    media_type=blob.media_type,
                     expected_active_version=raw.get("expected_active_version"),
                     material_revision=metadata["revision"],
                 )

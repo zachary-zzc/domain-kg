@@ -1,6 +1,7 @@
 """Server-owned configuration; these fields are never MCP tool arguments."""
 
 from pathlib import Path
+from uuid import UUID
 
 from pydantic import AnyHttpUrl, Field, SecretStr, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
@@ -12,6 +13,7 @@ class Settings(BaseSettings):
     public_url: AnyHttpUrl = AnyHttpUrl("http://127.0.0.1:8000")
     oidc_issuer: str = "http://127.0.0.1:18080/realms/domain-kg"
     oidc_client_id: str = ""
+    oidc_registration_enabled: bool = False
     oidc_client_secret: SecretStr = SecretStr("")
     mongo_database: str = "domain_kg"
     backend_config: Path | None = None
@@ -32,6 +34,12 @@ class Settings(BaseSettings):
     s3_endpoint: str = "http://127.0.0.1:29000"
     s3_access_key: str = "domain-kg-dev"
     s3_secret_key: SecretStr = SecretStr("")
+    phage_demo_kg_id: UUID | None = None
+    phagerag_api_url: str = ""
+    phagerag_read_token: SecretStr = SecretStr("")
+    phagerag_timeout_seconds: float = Field(default=120.0, gt=0.0, le=600.0)
+    phagerag_only: bool = False
+    phagerag_mcp_token: SecretStr = SecretStr("")
 
     @field_validator("oidc_issuer")
     @classmethod

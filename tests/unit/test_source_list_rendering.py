@@ -76,6 +76,8 @@ def render_source(title, *, editable=True):
                         revision=7,
                         active_version_id=version,
                         import_origin=None,
+                        size_bytes=12000,
+                        metadata=SimpleNamespace(media_type="application/pdf"),
                     ),
                 ),
                 next_cursor=None,
@@ -111,6 +113,8 @@ def test_published_source_shows_filename_and_parent_but_selects_the_complete_tit
     assert selection["aria-label"] == f"Select {title}"
     assert selection["data-bulk-id"] == "00000000-0000-0000-0000-000000000001"
     assert selection["data-bulk-revision"] == "7"
+    assert selection["data-build-bytes"] == "12000"
+    assert selection["data-build-media"] == "application/pdf"
     assert selection["data-bulk-version"] == "00000000-0000-0000-0000-000000000002"
     assert rows.source_links == [
         "/admin/kgs/00000000-0000-0000-0000-000000000001/materials/"
@@ -134,7 +138,9 @@ def test_single_filename_has_no_parent_row_or_reader_selection_controls():
 def test_processing_and_removed_rows_use_the_same_filename_and_parent_hierarchy(template):
     identifier = UUID(int=1)
     title = "Nested <unsafe>/References/Source & evidence.pdf"
-    source = SimpleNamespace(title=title, material_id=identifier)
+    source = SimpleNamespace(
+        title=title, material_id=identifier, size_bytes=12000, media_type="application/pdf"
+    )
     job = SimpleNamespace(
         source=source,
         job_id=identifier,

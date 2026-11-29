@@ -1,0 +1,19 @@
+{% extends "base.html" %}
+{% block page_actions %}<a class="button quiet" href="/admin/kgs/{{ kg.id }}/nodes/{{ evidence.entity_id }}?{{ source_query }}">{{ _('Back to topic') }}</a>{% endblock %}
+{% block content %}
+<section class="panel">
+{% for item in evidence.items %}
+<article class="source-excerpt">
+{% if item.import_origin %}<p class="badge">{{ _('Unverified import') }}</p>{% endif %}
+{% for span in item.spans %}
+{% if span.location.page %}<p class="field-help">{{ _('Page') }} {{ span.location.page }}</p>{% endif %}
+{% if span.location.text_origin == 'vision' %}<p class="badge">{{ label('model_interpreted') }}</p>{% endif %}
+<blockquote>{{ span.quote }}</blockquote>
+{% endfor %}
+<a href="/admin/citations/{{ item.citation_id }}?kg_id={{ kg.id }}&amp;material_id={{ item.material_id }}&amp;version_id={{ item.version_id }}&amp;include_unverified={{ 'true' if include_unverified else 'false' }}">{{ _('Open citation') }}</a>
+</article>
+{% else %}<p>{{ _('No visible source passages for this topic.') }}</p>{% endfor %}
+</section>
+<nav>{% if previous_offset is not none %}<a href="?{{ source_query }}&amp;offset={{ previous_offset }}">{{ _('Previous page') }}</a>{% endif %}
+{% if evidence.next_offset is not none %}<a href="?{{ source_query }}&amp;offset={{ evidence.next_offset }}">{{ _('Next page') }}</a>{% endif %}</nav>
+{% endblock %}

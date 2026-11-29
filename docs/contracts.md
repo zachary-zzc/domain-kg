@@ -65,6 +65,10 @@ Use descriptive `domain_kg_` names and typed input/output schemas. Return concis
 | `domain_kg_restore_material` | IDs, expected revision, idempotency key | Restored visibility or reprocessing job | Editor |
 | `domain_kg_get_job` | `kg_id`, `job_id` | Stage, progress, warnings, actionable failure | Current material access; owner for KG jobs |
 | `domain_kg_search` | Search request below | Evidence, paths, citations, diagnostics | Reader in every requested KG |
+| `domain_kg_search_entities` | `kg_id`, name or alias, optional filters and limit | Scoped matching entity IDs and display names | Reader |
+| `domain_kg_list_entity_evidence` | `kg_id`, entity ID, optional filters, offset and limit | Visible source observations with original spans and citation IDs | Reader |
+| `domain_kg_read_source_text` | `kg_id`, material ID, optional version, offset and limit | Parsed source passages and the actual version | Reader |
+| `domain_kg_get_graph_topology` | `kg_id`, optional filters, group offset and limit | Visible neighbor distribution and connected groups | Reader |
 | `domain_kg_get_node` | `kg_id`, entity ID, filters | Visible observations, facts, support counts | Reader |
 | `domain_kg_get_subgraph` | `kg_id`, seed IDs, hops, filters, node/edge caps | Bounded visible subgraph and evidence links | Reader |
 | `domain_kg_update_node` | `kg_id`, `entity_id`, expected revision, name/type/description/aliases/tags changes, curation scope, reason, idempotency key | Revision and projection job receipt | Editor |
@@ -139,6 +143,13 @@ Read operations use `readOnlyHint=true`, `destructiveHint=false`, and `idempoten
 Optional MCP resources expose authorized schema and material metadata, with opaque URIs such as `domain-kg://<kg_id>/materials/<material_id>`. Resource reads run the same current policy checks as tools. Do not advertise a resource unless the selected SDK and target clients support it.
 
 ## HTTP routes
+
+The corresponding HTTP reads under `/api/v1/kgs/{kg_id}` are
+`GET /entities/search`, `GET /nodes/{entity_id}/evidence`,
+`GET /materials/{material_id}/text`, and `GET /graph-topology`.
+Each page resolves current authorization and the accepted publication. Use the
+returned version to continue reading a material. These reads disclose only
+visible source passages and graph connections.
 
 Console batch management uses `POST /admin/kgs/{kg_id}/batch` and
 `GET /admin/kgs/{kg_id}/batch/{batch_id}` (legacy redirect). Submission returns to

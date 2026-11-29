@@ -1,0 +1,24 @@
+{% extends "base.html" %}
+{% block page_actions %}<a class="button quiet" href="/admin/kgs/{{ kg.id }}/graph?{{ source_query }}">{{ _('Back to graph') }}</a>{% endblock %}
+{% block content %}
+<p>{{ _('A group contains topics joined by a chain of visible relationships. Select a topic to see its connections and evidence.') }}</p>
+<dl class="build-estimate">
+  <div><dt>{{ _('Visible topics') }}</dt><dd>{{ structure.nodes }}</dd></div>
+  <div><dt>{{ _('Connections between topics') }}</dt><dd>{{ structure.links }}</dd></div>
+  <div><dt>{{ _('Related groups') }}</dt><dd>{{ structure.group_count }}</dd></div>
+</dl>
+<div class="cards">
+{% for group in structure.groups %}
+<article class="card"><h2>{{ _('{count} connected topics').format(count=group.size) }}</h2>
+<ul class="topic-list">{% for item in group.examples %}<li><a href="/admin/kgs/{{ kg.id }}/nodes/{{ item.id }}?{{ source_query }}">{{ item.name }}</a></li>{% endfor %}</ul>
+</article>
+{% else %}<p>{{ _('No groups of connected topics are visible.') }}</p>{% endfor %}
+</div>
+<nav>{% if previous_offset is not none %}<a href="?{{ source_query }}&amp;offset={{ previous_offset }}">{{ _('Previous page') }}</a>{% endif %}
+{% if structure.next_offset is not none %}<a href="?{{ source_query }}&amp;offset={{ structure.next_offset }}">{{ _('Next page') }}</a>{% endif %}</nav>
+<details class="card"><summary>{{ _('Connection counts') }}</summary>
+<p>{{ _('Each row shows how many topics have that number of direct connections.') }}</p>
+<table><thead><tr><th>{{ _('Direct connections') }}</th><th>{{ _('Visible topics') }}</th></tr></thead>
+<tbody>{% for degree, count in structure.neighbor_distribution.items() %}<tr><td>{{ degree }}</td><td>{{ count }}</td></tr>{% endfor %}</tbody></table>
+</details>
+{% endblock %}

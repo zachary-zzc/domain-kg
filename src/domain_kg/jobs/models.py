@@ -40,6 +40,8 @@ class JobSource(FrozenModel):
     title: Annotated[str, Field(min_length=1, max_length=1000)]
     source: Annotated[str, Field(max_length=4000)] | None = None
     sha256: SHA256
+    size_bytes: NonNegative | None = Field(default=None, exclude_if=lambda value: value is None)
+    media_type: str | None = Field(default=None, exclude_if=lambda value: value is None)
     expected_active_version: UUID | None = None
     material_revision: NonNegative | None = None
 
